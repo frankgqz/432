@@ -22,7 +22,8 @@
 ## Stack & layout
 - Vite + TypeScript, vanilla (no framework). Build = `tsc --noEmit && vite build`.
 - `src/audio.ts` — the Engine: AudioContext + SoundTouchNode (worklet) graph
- buffer source → lane gain (crossfade) → node → master → out.
+ buffer source → lane gain (crossfade) → trackGain (loudnorm) → node →
+ master → out.
 - `src/library.ts` — IndexedDB blob store (survives reloads = the installed app).
 - `src/main.ts` — driver UI + MediaSession (car wheel buttons) + progress.
 - `public/manifest.webmanifest` — PWA (portrait standalone). Icons = TODO.
@@ -43,6 +44,18 @@
  each device imports its own library (music/ = the master shelf on disk).
 - Remove = LONG-PRESS a row (550ms) -> confirm -> gone from that device's
  library. music/ on disk is never touched by the app.
+
+## Loudnorm (static gain, 2026-11-24)
+- ONE gain number per track (LUFS measured at import + play-heal), applied
+ in the engine — no dynamic processing, so dynamics inside the track survive
+ (Frank's pick: "static okay"; radio/ffmpeg-single-pass = the dynamic kind).
+- Target = -14 LUFS (Frank's pick. ffmpeg loudnorm's default is -24 = the
+ quieter "in the 20s" he remembers; EBU R128 broadcast = -23).
+- Attenuation free, boost capped +6dB (raising a quiet master raises its
+ noise floor). Gain rides its own node (trackGain), never the fade lane.
+- Measurement = ITU-R BS.1770 (K-weighting pair + 400ms blocks, 75% overlap,
+ two-stage gating). Bench `_scratch/lufs-test.ts` 6/6, reads within 0.02 LU
+ of ffmpeg loudnorm's input_i on the same samples.
 
 ## Known limits (honest, by design)
 - YouTube tab: a PWA cannot pipe YT audio through the engine (cross-origin) —

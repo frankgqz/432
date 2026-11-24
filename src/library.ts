@@ -6,6 +6,7 @@ export interface Track {
   blob: Blob;
   tuningCents?: number | null;  // the source's detected tuning (null = unknown)
   tuningConfidence?: number;
+  lufs?: number | null;       // measured LUFS (null = not measured yet)
 }
 
 const DB = "432", STORE = "tracks";
@@ -31,11 +32,12 @@ export async function allTracks(): Promise<Track[]> {
   });
 }
 
-export async function addTrack(name: string, blob: Blob, tuning?: { cents: number; confidence: number } | null): Promise<Track> {
+export async function addTrack(name: string, blob: Blob, tuning?: { cents: number; confidence: number } | null, lufs?: number | null): Promise<Track> {
   const track: Track = {
     id: crypto.randomUUID(), name, blob,
     tuningCents: tuning ? tuning.cents : null,
     tuningConfidence: tuning ? tuning.confidence : undefined,
+    lufs: lufs ?? null,
   };
   const db = await openDb();
   return new Promise((res, rej) => {
@@ -56,6 +58,24 @@ export async function updateTuning(id: string, tuning: { cents: number; confiden
       if (row) {
         row.tuningCents = tuning.cents;
         row.tuningConfidence = tuning.confidence;
+        store.put(row);
+      }
+    };
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+export async function updateLufs(id: string, lufs: number): Promise<void> {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    const get = store.get(id);
+    get.onsuccess = () => {
+      const row = get.result as Track | undefined;
+      if (row) {
+        row.lufs = lufs;
         store.put(row);
       }
     };

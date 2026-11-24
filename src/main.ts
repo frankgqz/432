@@ -2,7 +2,8 @@ import "./style.css";
 import { Engine } from "./audio";
 import { allTracks, addTrack, removeTrack, type Track } from "./library";
 import { analyzeTuningFromBuffer, tuningLabel } from "./tuning";
-import { updateTuning } from "./library";
+import { analyzeLufsFromBuffer } from "./loudness";
+import { updateTuning, updateLufs } from "./library";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const engine = new Engine();
@@ -58,6 +59,7 @@ async function playIndex(i: number, viaSwap = true): Promise<void> {
     index = i;
     await engine.load(tracks[i].blob);
     engine.setTrackCents(tracks[i].tuningCents ?? null);
+    engine.setTrackLufs(tracks[i].lufs ?? null);
     // tracks imported before the detector existed carry no verdict — the
     // decode is already done at play time, so vote now and save it (Frank
     // 2026-11-21: old "?" badges read as "the feature is missing")
@@ -71,6 +73,15 @@ async function playIndex(i: number, viaSwap = true): Promise<void> {
         void updateTuning(cur.id, tun);
         void refreshList(); // the badge flips from ? to the verdict
       } catch { /* keep the ? */ }
+    }
+    // loudness joins the same heal lane: measure once, play at target
+    if (cur.lufs == null) {
+      try {
+        const lufs = analyzeLufsFromBuffer(engine.bufferForAnalysis());
+        cur.lufs = lufs;
+        engine.setTrackLufs(lufs);
+        void updateLufs(cur.id, lufs);
+      } catch { /* keep raw loudness */ }
     }
     $("title").textContent = tracks[i].name.replace(/\.[a-z0-9]+$/i, "");
     setMedia();
@@ -152,12 +163,14 @@ $("import").onclick = () => $("fileInput").click();
   for (const f of files) {
     // the tuning vote happens once, at import (roadmap #6)
     let tuning: { cents: number; confidence: number } | null = null;
+    let lufs: number | null = null;
     try {
       const ctx = new OfflineAudioContext(1, 1, 44100);
       const buf = await ctx.decodeAudioData(await f.arrayBuffer());
       tuning = analyzeTuningFromBuffer(buf);
+      lufs = analyzeLufsFromBuffer(buf);
     } catch { /* undecodable stays unanalyzed */ }
-    await addTrack(f.name, f, tuning);
+    await addTrack(f.name, f, tuning, lufs);
   }
   await refreshList();
   ($("fileInput") as HTMLInputElement).value = "";

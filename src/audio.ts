@@ -10,6 +10,7 @@ export class Engine {
   private ctx: AudioContext | null = null;
   master: GainNode | null = null; // public: keeps the graph head referenced
   private lane: GainNode | null = null;
+  private trackGain: GainNode | null = null; // loudnorm: one static gain per track
   private node: SoundTouchNode | null = null;
   private src: AudioBufferSourceNode | null = null;
   private buffer: AudioBuffer | null = null;
@@ -32,8 +33,10 @@ export class Engine {
       const node = new SoundTouchNode({ context: ctx });
       node.connect(master);
       const lane = ctx.createGain();
-      lane.connect(node);
-      this.ctx = ctx; this.master = master; this.node = node; this.lane = lane;
+      const trackGain = ctx.createGain();
+      lane.connect(trackGain);
+      trackGain.connect(node);
+      this.ctx = ctx; this.master = master; this.node = node; this.lane = lane; this.trackGain = trackGain;
     }
     if (this.ctx.state === "suspended") await this.ctx.resume();
   }
@@ -132,5 +135,15 @@ export class Engine {
     this.applyTuning();
   }
   setTrackCents(c: number | null): void { this.trackCents = c; this.applyTuning(); }
+
+  // loudnorm (static): every track plays at TARGET_LUFS. One number measured
+  // at import; attenuation is free, boost capped +6dB.
+  static readonly TARGET_LUFS = -14;
+  setTrackLufs(lufs: number | null): void {
+    if (!this.trackGain) return;
+    if (lufs == null) { this.trackGain.gain.value = 1; return; }
+    const db = Math.min(Engine.TARGET_LUFS - lufs, 6);
+    this.trackGain.gain.value = Math.pow(10, db / 20);
+  }
   set432(on: boolean): void { this.is432 = on; this.applyTuning(); }
 }

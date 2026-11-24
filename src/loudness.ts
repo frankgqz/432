@@ -1,7 +1,8 @@
 // Loudness (ITU-R BS.1770 LUFS), measured once per track and played back as
-// ONE static gain — Frank 2026-11-24: "static okay, can try this", target
-// -14 (his pick: "14 is what i'm leaning toward"). Attenuation is free;
-// boost is capped at +6dB (raising a quiet master raises its noise floor).
+// ONE static gain — Frank 2026-11-24: "static okay". Target -20 LUFS
+// (first leaned -14, then chose -20: "the songs run kinda quiet, and I have
+// more leeway in the volume knob" — the knob is the real fader in a car).
+// Attenuation is free; boost capped +6dB (a boosted quiet master hisses).
 
 interface Biquad { b0: number; b1: number; b2: number; a1: number; a2: number; }
 

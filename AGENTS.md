@@ -49,8 +49,9 @@
 - ONE gain number per track (LUFS measured at import + play-heal), applied
  in the engine — no dynamic processing, so dynamics inside the track survive
  (Frank's pick: "static okay"; radio/ffmpeg-single-pass = the dynamic kind).
-- Target = -14 LUFS (Frank's pick. ffmpeg loudnorm's default is -24 = the
- quieter "in the 20s" he remembers; EBU R128 broadcast = -23).
+- Target = -20 LUFS (Frank's pick 2026-11-24: quiet runs = more volume-knob
+ leeway; the knob is the real fader in a car. Was -14 for a day. ffmpeg
+ loudnorm's default = -24; EBU R128 broadcast = -23.)
 - Attenuation free, boost capped +6dB (raising a quiet master raises its
  noise floor). Gain rides its own node (trackGain), never the fade lane.
 - Measurement = ITU-R BS.1770 (K-weighting pair + 400ms blocks, 75% overlap,

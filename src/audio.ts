@@ -138,7 +138,7 @@ export class Engine {
 
   // loudnorm (static): every track plays at TARGET_LUFS. One number measured
   // at import; attenuation is free, boost capped +6dB.
-  static readonly TARGET_LUFS = -14;
+  static readonly TARGET_LUFS = -20;
   setTrackLufs(lufs: number | null): void {
     if (!this.trackGain) return;
     if (lufs == null) { this.trackGain.gain.value = 1; return; }

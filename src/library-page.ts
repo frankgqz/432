@@ -8,7 +8,8 @@ interface Track {
   origTitle: string;
   ord: number;
   secs: number;
-  wanted: boolean; // the checkbox: load into player (tick = in the download queue)
+  wanted: boolean; // the checkbox: load into player
+  requested: boolean; // the download button: the row is IN the queue only when this is true
   status: "queued" | "shipped";
 }
 
@@ -108,9 +109,10 @@ function badgeFor(t: Track): string {
   if (t.status === "shipped") {
     return `<button class="badge shipped" data-st="${esc(t.id)}" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
   }
-  return t.wanted
-    ? `<button class="badge qon" data-st="${esc(t.id)}" title="in the download queue - the lane will fetch it">queued</button>`
-    : `<button class="badge qoff" data-st="${esc(t.id)}" title="not in the processing queue - tick load to queue it">queued</button>`;
+  // the queue is opt-in: the download button IS the door (Frank's call)
+  return t.requested
+    ? `<button class="badge qon" data-qbtn="${esc(t.id)}" title="in the download queue - the lane will fetch it. click to un-queue">queued</button>`
+    : `<button class="badge qoff" data-qbtn="${esc(t.id)}" title="not in the processing queue - click to request the download">download</button>`;
 }
 
 function renderRows(): void {
@@ -145,7 +147,7 @@ function renderRows(): void {
   }).join("") || `<div class="empty">nothing matches</div>`;
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
-  const inq = state.tracks.filter((t) => t.status === "queued" && t.wanted).length;
+  const inq = state.tracks.filter((t) => t.status === "queued" && t.requested).length;
   const outq = state.tracks.length - shipped - inq;
   $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} in the download queue \u00b7 ${outq} not queued \u00b7 ${shipped} shipped (in ubuntu)`;
 }
@@ -162,6 +164,16 @@ function saveRow(t: Track): void {
       .then(() => say("saved"))
       .catch(() => say("save failed"));
   }, 600));
+}
+
+// discrete actions (blur/enter, clicks) hit the database NOW - the old
+// debounce could lose an edit to a quick refresh (Frank's report)
+function saveNow(t: Track): void {
+  window.clearTimeout(pending.get(t.id));
+  pending.delete(t.id);
+  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
+    .then(() => say("saved"))
+    .catch(() => say("save failed"));
 }
 
 function trackBy(id: string): Track | undefined {
@@ -215,12 +227,17 @@ document.addEventListener("click", (e) => {
   }
   if (d.want !== undefined) {
     const t = trackBy(d.want);
-    if (t) { t.wanted = !t.wanted; saveRow(t); renderRows(); }
+    if (t) { t.wanted = !t.wanted; saveNow(t); renderRows(); }
+    return;
+  }
+  if (d.qbtn !== undefined) {
+    const t = trackBy(d.qbtn);
+    if (t) { t.requested = !t.requested; saveNow(t); renderRows(); }
     return;
   }
   if (d.st !== undefined) {
     const t = trackBy(d.st);
-    if (t) { t.status = t.status === "shipped" ? "queued" : "shipped"; saveRow(t); renderRows(); }
+    if (t) { t.status = t.status === "shipped" ? "queued" : "shipped"; saveNow(t); renderRows(); }
     return;
   }
   if (d.rm !== undefined) {
@@ -263,12 +280,15 @@ document.addEventListener("change", (e) => {
   if (d.link !== undefined) {
     const t = trackBy(d.link);
     if (!t) return;
-    // replacing the url = the song changed source: the art follows and a
-    // shipped row goes back in the queue so the lane fetches the new one.
+    // replacing the url = the song changed source: the art follows, the
+    // stale duration blanks (the lane refills it from the new link), and a
+    // shipped row re-queues WITH the download re-requested (its old file
+    // is stale). saved immediately - no debounce race with a refresh.
     t.link = normLink(el.value);
     el.value = t.link;
-    if (t.status === "shipped") t.status = "queued";
-    saveRow(t);
+    t.secs = 0;
+    if (t.status === "shipped") { t.status = "queued"; t.requested = true; }
+    saveNow(t);
     renderRows();
   }
 });
@@ -316,7 +336,7 @@ function addSong(): void {
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
   const id = vidOf(link) || crypto.randomUUID();
   const nextOrd = state.tracks.reduce((m, x) => Math.max(m, x.ord || 0), 0) + 1;
-  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0, wanted: true, status: "queued" };
+  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0, wanted: true, requested: false, status: "queued" };
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);

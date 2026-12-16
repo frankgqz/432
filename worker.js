@@ -105,6 +105,21 @@ export default {
         return json({ added: tag });
       }
 
+      // ---------- youtube oembed: the official title for a link ----------
+      if (url.pathname === "/api/oembed" && req.method === "GET") {
+        const target = (url.searchParams.get("url") || "").trim();
+        const m = target.match(/[?&]v=([\w-]{11})/) || target.match(/youtu\.be\/([\w-]{11})/)
+          || target.match(/shorts\/([\w-]{11})/);
+        const vid = m ? m[1] : (/^[\w-]{11}$/.test(target) ? target : "");
+        if (!vid) return json({ error: "no video id" }, 400);
+        const r = await fetch(
+          "https://www.youtube.com/oembed?url=" + "https://www.youtube.com/watch?v=" + vid + "&format=json",
+        );
+        if (!r.ok) return json({ error: "oembed " + r.status }, 502);
+        const d = await r.json();
+        return json({ title: d.title || "", author: d.author_name || "" });
+      }
+
       return json({ error: "not found" }, 404);
     } catch (e) {
       return json({ error: String(e) }, 500);

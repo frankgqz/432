@@ -56,6 +56,17 @@ function mmss(secs: number): string {
   return m + ":" + String(s).padStart(2, "0");
 }
 
+// the official title for a link (youtube oembed, proxied through the
+// worker) - the name follows the source (Frank's call: official names)
+async function fetchTitle(link: string): Promise<string> {
+  try {
+    const d = await api("/api/oembed?url=" + encodeURIComponent(link));
+    return d.title || "";
+  } catch {
+    return "";
+  }
+}
+
 function say(msg: string): void {
   $("status").textContent = msg;
   window.setTimeout(() => { if ($("status").textContent === msg) $("status").textContent = ""; }, 2600);
@@ -326,6 +337,10 @@ document.addEventListener("change", (e) => {
     if (t.status === "shipped") { t.status = "queued"; t.requested = true; }
     saveNow(t);
     renderRows();
+    // the name follows the source: the official title overwrites it
+    void fetchTitle(t.link).then((title) => {
+      if (title && t.name !== title) { t.name = title; saveNow(t); renderRows(); }
+    });
   }
 });
 
@@ -378,6 +393,10 @@ function addSong(): void {
       state.tracks.push(t);
       $in("addurl").value = ""; $in("addname").value = ""; $in("addtags").value = "";
       render(); say("added");
+      // adding a youtube song: the official title overwrites the name too
+      void fetchTitle(t.link).then((title) => {
+        if (title && t.name !== title) { t.name = title; saveNow(t); render(); }
+      });
     });
 }
 

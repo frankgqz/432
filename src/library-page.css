@@ -87,6 +87,18 @@ button:hover { border-color: #4a7fb5; }
   color: #6b6b78;
 }
 .brow { display: flex; gap: 4px; margin-top: 2px; }
+.artcell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.dur { font-size: 9.5px; color: #6b6b78; font-variant-numeric: tabular-nums; }
+.listhead {
+  display: grid;
+  grid-template-columns: 42px 92px 26px minmax(160px, 1.2fr) minmax(190px, 1.1fr);
+  gap: 10px;
+  padding: 2px 2px 4px;
+  font-size: 9px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: #6b6b78;
+}
 .card.neg { background: #101014; }
 .card.neg .nm { text-decoration: line-through; opacity: .5; }
 .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

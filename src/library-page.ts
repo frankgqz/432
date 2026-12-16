@@ -7,6 +7,7 @@ interface Track {
   link: string; // THE one song link (the found original; falls back to any source)
   origTitle: string;
   ord: number;
+  secs: number;
   skip: boolean;
   status: "queued" | "shipped";
 }
@@ -48,6 +49,11 @@ function openOf(link: string): string {
 function thumbOf(link: string): string {
   const v = vidOf(link);
   return v ? "https://i.ytimg.com/vi/" + v + "/mqdefault.jpg" : "";
+}
+function mmss(secs: number): string {
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return m + ":" + String(s).padStart(2, "0");
 }
 
 function say(msg: string): void {
@@ -106,9 +112,12 @@ function renderRows(): void {
     return `
     <div class="card${t.skip ? " neg" : ""}" data-id="${esc(t.id)}" draggable="true">
       <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="–" title="the order in the playlist">
-      ${thumb
-        ? `<img class="thumb" src="${esc(thumb)}" alt="" loading="lazy">`
-        : `<div class="thumb noimg">no art</div>`}
+      <div class="artcell">
+        ${thumb
+          ? `<img class="thumb" src="${esc(thumb)}" alt="" loading="lazy">`
+          : `<div class="thumb noimg">no art</div>`}
+        <span class="dur">${t.secs ? mmss(t.secs) : ""}</span>
+      </div>
       <input type="checkbox" class="sk" data-skip="${esc(t.id)}"
         ${t.skip ? "checked" : ""} title="tick = never download this one">
       <div class="cell">
@@ -129,7 +138,7 @@ function renderRows(): void {
   }).join("") || `<div class="empty">nothing matches</div>`;
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${state.tracks.length - shipped} queued \u00b7 ${shipped} shipped`;
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${state.tracks.length - shipped} queued (awaiting download) \u00b7 ${shipped} shipped (verified on the server)`;
 }
 
 function render(): void { renderChips(); renderRows(); }
@@ -300,7 +309,7 @@ function addSong(): void {
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
   const id = vidOf(link) || crypto.randomUUID();
   const nextOrd = state.tracks.reduce((m, x) => Math.max(m, x.ord || 0), 0) + 1;
-  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, skip: false, status: "queued" };
+  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0, skip: false, status: "queued" };
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);

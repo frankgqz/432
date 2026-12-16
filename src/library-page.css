@@ -98,6 +98,8 @@ button:hover { border-color: #4a7fb5; }
 .badge {
   font-size: 10px; border: 1px solid #2a2a33; border-radius: 999px;
   padding: 1px 8px; color: #6b6b78; cursor: pointer; white-space: nowrap;
+  text-decoration: none; display: inline-block;
 }
+.badge.open { color: #4a7fb5; border-color: #2c4a66; }
 .badge.shipped { color: #3d8b57; border-color: #2c5138; }
 .empty { color: #6b6b78; font-size: 12px; padding: 18px 2px; }

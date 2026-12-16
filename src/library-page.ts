@@ -28,10 +28,22 @@ const esc = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 // the thumbnail is free: youtube serves it from the video id
+// (any paste form resolves to the bare 11-char id - Frank's ask)
 function vidOf(link: string): string {
+  const bare = link.trim();
+  if (/^[\w-]{11}$/.test(bare)) return bare;
   const m = link.match(/[?&]v=([\w-]{11})/) || link.match(/youtu\.be\/([\w-]{11})/)
-    || link.match(/shorts\/([\w-]{11})/);
+    || link.match(/shorts\/([\w-]{11})/) || link.match(/embed\/([\w-]{11})/);
   return m ? m[1] : "";
+}
+// the one stored style: the bare id when we can find one, else the raw text
+function normLink(s: string): string {
+  const v = vidOf(s);
+  return v || s.trim();
+}
+function openOf(link: string): string {
+  const v = vidOf(link);
+  return v ? "https://youtu.be/" + v : link;
 }
 function thumbOf(link: string): string {
   const v = vidOf(link);
@@ -105,9 +117,10 @@ function renderRows(): void {
           placeholder="tags, comma separated" list="taglist">
       </div>
       <div class="cell">
-        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song link">
-        <span class="prov">${t.origTitle ? esc(t.origTitle) : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">open</a>` : ""}</span>
+        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="paste any youtube form - it resolves to the id on enter">
+        ${t.origTitle ? `<span class="prov">${esc(t.origTitle)}</span>` : ""}
         <span class="brow">
+          ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
           <button class="badge ${t.status}" data-st="${esc(t.id)}" title="${t.status === "shipped" ? "downloaded, converted, verified on the server" : "the download lane will fetch it"}">${t.status}</button>
           <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
         </span>
@@ -234,7 +247,10 @@ document.addEventListener("change", (e) => {
     const t = trackBy(d.link);
     if (!t) return;
     // replacing the URL = the song changed source: the art follows and a
-    // shipped row goes back in the queue so the lane fetches the new one
+    // shipped row goes back in the queue so the lane fetches the new one.
+    // any pasted youtube form resolves to the bare id (on enter/blur).
+    t.link = normLink(el.value);
+    el.value = t.link;
     if (t.status === "shipped") t.status = "queued";
     saveRow(t);
     renderRows();
@@ -278,7 +294,7 @@ function addTag(): void {
 }
 
 function addSong(): void {
-  const link = $in("addurl").value.trim();
+  const link = normLink($in("addurl").value.trim());
   const name = $in("addname").value.trim();
   if (!link && !name) return;
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);

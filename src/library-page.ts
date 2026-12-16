@@ -6,6 +6,7 @@ interface Track {
   tags: string[];
   link: string; // THE one song link (the found original; falls back to any source)
   origTitle: string;
+  ord: number;
   skip: boolean;
   status: "queued" | "shipped";
 }
@@ -92,11 +93,12 @@ function renderRows(): void {
     const thumb = thumbOf(t.link);
     return `
     <div class="card${t.skip ? " neg" : ""}" data-id="${esc(t.id)}">
+      <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="–" title="the order in the playlist">
       ${thumb
         ? `<img class="thumb" src="${esc(thumb)}" alt="" loading="lazy">`
         : `<div class="thumb noimg">no art</div>`}
       <input type="checkbox" class="sk" data-skip="${esc(t.id)}"
-        ${t.skip ? "checked" : ""} title="tick = do NOT import">
+        ${t.skip ? "checked" : ""} title="tick = never download this one">
       <div class="cell">
         <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
         <input class="tg" data-tags="${esc(t.id)}" value="${esc(t.tags.join(", "))}"
@@ -106,8 +108,8 @@ function renderRows(): void {
         <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song link">
         <span class="prov">${t.origTitle ? esc(t.origTitle) : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">open</a>` : ""}</span>
         <span class="brow">
-          <button class="badge ${t.status}" data-st="${esc(t.id)}">${t.status}</button>
-          <button class="badge" data-rm="${esc(t.id)}">remove</button>
+          <button class="badge ${t.status}" data-st="${esc(t.id)}" title="${t.status === "shipped" ? "downloaded, converted, verified on the server" : "the download lane will fetch it"}">${t.status}</button>
+          <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
         </span>
       </div>
     </div>`;
@@ -187,11 +189,12 @@ document.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
   const d = el.dataset;
   const t = d.name !== undefined ? trackBy(d.name) : d.tags !== undefined ? trackBy(d.tags)
-    : d.link !== undefined ? trackBy(d.link) : undefined;
+    : d.link !== undefined ? trackBy(d.link) : d.ord !== undefined ? trackBy(d.ord) : undefined;
   if (t) {
     if (d.name !== undefined) t.name = el.value;
     if (d.tags !== undefined) t.tags = el.value.split(",").map((x) => x.trim()).filter(Boolean);
     if (d.link !== undefined) t.link = el.value;
+    if (d.ord !== undefined) t.ord = Number(el.value) || 0;
     saveRow(t);
     return;
   }
@@ -211,7 +214,8 @@ function addSong(): void {
   if (!link && !name) return;
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
   const id = vidOf(link) || crypto.randomUUID();
-  const t: Track = { id, name: name || link, tags, link, origTitle: "", skip: false, status: "queued" };
+  const nextOrd = state.tracks.reduce((m, x) => Math.max(m, x.ord || 0), 0) + 1;
+  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, skip: false, status: "queued" };
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);

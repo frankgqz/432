@@ -56,10 +56,18 @@ button:hover { border-color: #4a7fb5; }
   border-top: 1px solid #1c1c22;
   padding: 8px 2px;
   display: grid;
-  grid-template-columns: 92px 26px minmax(170px, 1.3fr) minmax(200px, 1.2fr);
+  grid-template-columns: 42px 92px 26px minmax(160px, 1.2fr) minmax(190px, 1.1fr);
   gap: 10px;
   align-items: center;
 }
+.ord {
+  width: 42px;
+  text-align: center;
+  font-size: 11px;
+  padding: 4px 2px;
+  -moz-appearance: textfield;
+}
+.ord::-webkit-outer-spin-button, .ord::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .thumb {
   width: 92px;
   height: 52px;

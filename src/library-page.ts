@@ -111,7 +111,7 @@ function badgeFor(t: Track): string {
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
   return t.requested
-    ? `<button class="badge qon" data-qbtn="${esc(t.id)}" title="in the download queue - the lane will fetch it. click to un-queue">queued</button>`
+    ? `<button class="badge qon" data-qbtn="${esc(t.id)}" title="in the download queue - the lane fetches it within ~10 minutes. click to un-queue">queued</button>`
     : `<button class="badge qoff" data-qbtn="${esc(t.id)}" title="not in the processing queue - click to request the download">download</button>`;
 }
 
@@ -132,8 +132,10 @@ function renderRows(): void {
         ${t.wanted ? "checked" : ""} title="load into player - tick = it goes in the download queue">
       <div class="cell">
         <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
-        <input class="tg" data-tags="${esc(t.id)}" value="${esc(t.tags.join(", "))}"
-          placeholder="tags, comma separated" list="taglist">
+        <div class="tags">
+          ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
+          <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
+        </div>
       </div>
       <div class="cell">
         <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
@@ -204,6 +206,12 @@ function moveTo(t: Track, to: number): void {
 document.addEventListener("click", (e) => {
   const el = e.target as HTMLElement;
   const d = el.dataset;
+  if (d.untag !== undefined) {
+    const [id, tag] = d.untag.split("|");
+    const t = trackBy(id);
+    if (t) { t.tags = t.tags.filter((x) => x !== tag); saveNow(t); renderRows(); }
+    return;
+  }
   if (d.tag !== undefined && d.del === undefined) {
     const cur = state.filterTags.get(d.tag);
     if (cur === undefined) state.filterTags.set(d.tag, 1);
@@ -269,9 +277,37 @@ document.addEventListener("input", (e) => {
   if (el.id === "q") { state.q = el.value.toLowerCase().trim(); renderRows(); }
 });
 
+document.addEventListener("keydown", (e) => {
+  const el = e.target as HTMLInputElement;
+  const d = el.dataset;
+  if (d.tagadd !== undefined && (e.key === "Enter" || e.key === ",")) {
+    e.preventDefault();
+    addTagTo(d.tagadd, el.value, el);
+  }
+});
+
+// a pill tag: type + enter (or click away) adds it; the x removes it
+function addTagTo(id: string, raw: string, el: HTMLInputElement): void {
+  const t = trackBy(id);
+  const tag = raw.trim().toLowerCase().replace(/,/g, "");
+  if (!t || !tag) return;
+  if (!t.tags.includes(tag)) t.tags.push(tag);
+  if (!state.vocab.includes(tag)) {
+    state.vocab.push(tag);
+    void api("/api/vocab", { method: "POST", body: JSON.stringify({ tag }) });
+  }
+  el.value = "";
+  saveNow(t);
+  renderRows();
+}
+
 document.addEventListener("change", (e) => {
   const el = e.target as HTMLInputElement;
   const d = el.dataset;
+  if (d.tagadd !== undefined && el.value.trim()) {
+    addTagTo(d.tagadd, el.value, el);
+    return;
+  }
   if (d.ord !== undefined) {
     const t = trackBy(d.ord);
     if (t) moveTo(t, (Number(el.value) || 1) - 1);

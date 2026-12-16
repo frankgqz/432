@@ -1,0 +1,96 @@
+// the 432 library API — D1-backed metadata store behind a bearer token.
+// the audio bytes live on `main` (the shelf); this holds only the words
+// about the music. token = LIBRARY_TOKEN (wrangler secret); the page asks
+// for it once and sends it on every call.
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+
+function authorized(req, env) {
+  const want = `Bearer ${env.LIBRARY_TOKEN || ""}`;
+  if (!env.LIBRARY_TOKEN) return false;
+  return (req.headers.get("Authorization") || "") === want;
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith("/api/")) {
+      return env.ASSETS.fetch(req); // static assets (also safe with run_worker_first)
+    }
+    if (!authorized(req, env)) return json({ error: "unauthorized" }, 401);
+
+    const db = env.DB;
+    try {
+      // ---------- the library ----------
+      if (url.pathname === "/api/library" && req.method === "GET") {
+        const tracks = await db.prepare(
+          "SELECT id, name, tags, imported_url, orig_url, orig_title, skip, status FROM tracks ORDER BY added_at, name",
+        ).all();
+        const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();
+        return json({
+          tracks: tracks.results.map((r) => ({
+            id: r.id,
+            name: r.name,
+            tags: JSON.parse(r.tags || "[]"),
+            url: r.imported_url || "",
+            origUrl: r.orig_url || "",
+            origTitle: r.orig_title || "",
+            skip: !!r.skip,
+            status: r.status,
+          })),
+          vocab: vocab.results.map((r) => r.tag),
+        });
+      }
+
+      // upsert one row or a batch: {tracks:[...]} or {track:{...}}
+      if (url.pathname === "/api/library" && req.method === "POST") {
+        const body = await req.json();
+        const rows = body.tracks || (body.track ? [body.track] : []);
+        if (!rows.length) return json({ error: "no rows" }, 400);
+        const stmt = db.prepare(
+          "INSERT INTO tracks (id, name, tags, imported_url, orig_url, orig_title, skip, status) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET " +
+            "name=?2, tags=?3, imported_url=?4, orig_url=?5, orig_title=?6, skip=?7, status=?8",
+        );
+        for (const t of rows) {
+          await stmt.bind(
+            String(t.id || crypto.randomUUID()),
+            String(t.name || ""),
+            JSON.stringify(t.tags || []),
+            String(t.url || ""),
+            String(t.origUrl || ""),
+            String(t.origTitle || ""),
+            t.skip ? 1 : 0,
+            t.status === "shipped" ? "shipped" : "queued",
+          ).run();
+        }
+        return json({ saved: rows.length });
+      }
+
+      if (url.pathname === "/api/library/item" && req.method === "DELETE") {
+        await db.prepare("DELETE FROM tracks WHERE id = ?1").bind(url.searchParams.get("id")).run();
+        return json({ deleted: 1 });
+      }
+
+      // ---------- the vocabulary (the master tag list) ----------
+      if (url.pathname === "/api/vocab" && req.method === "POST") {
+        const body = await req.json();
+        const tag = String(body.tag || "").trim().toLowerCase();
+        if (!tag) return json({ error: "no tag" }, 400);
+        if (body.op === "del") {
+          await db.prepare("DELETE FROM vocab WHERE tag = ?1").bind(tag).run();
+          return json({ removed: tag });
+        }
+        await db.prepare("INSERT INTO vocab (tag) VALUES (?1) ON CONFLICT(tag) DO NOTHING").bind(tag).run();
+        return json({ added: tag });
+      }
+
+      return json({ error: "not found" }, 404);
+    } catch (e) {
+      return json({ error: String(e) }, 500);
+    }
+  },
+};

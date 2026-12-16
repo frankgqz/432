@@ -1,4 +1,5 @@
 name = "432"
+main = "worker.js" # the library API (D1 + token); assets fall through
 compatibility_date = "2026-11-01"
 
 # the Custom Domains flow via config (NOT a plain route): the deploy creates
@@ -11,3 +12,10 @@ routes = [
 
 [assets]
 directory = "./dist"
+# only /api/* goes to the worker; pages are served straight from dist
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "432-library"
+database_id = "f3f012f2-6715-4cd3-8f9b-9b1000aed2f2"

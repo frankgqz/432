@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0b0e" />
+    <title>432 · library</title>
+  </head>
+  <body>
+    <div id="lib">
+      <header id="top">
+        <div class="row">
+          <h1>library</h1>
+          <span id="counts"></span>
+          <span id="status"></span>
+        </div>
+        <div class="row">
+          <input id="q" placeholder="search name, tag, url…" />
+          <button class="chip on" data-mode="all">all</button>
+          <button class="chip" data-mode="importing">importing</button>
+          <button class="chip" data-mode="skipped">skipped</button>
+        </div>
+        <div id="unlockbar" class="row" hidden>
+          <input id="token" type="password" placeholder="library token" />
+          <button id="unlock">unlock</button>
+          <span class="hint">the key that lets this page read and write the library</span>
+        </div>
+      </header>
+
+      <section id="vocabsec">
+        <div class="cap">the tags — tap once = include (+), tap again = exclude (−), third = off</div>
+        <div id="chips"></div>
+        <div class="row">
+          <input id="newtag" placeholder="+ new tag" />
+          <button id="addtag">add</button>
+        </div>
+      </section>
+
+      <section id="addsec">
+        <div class="cap">add a song</div>
+        <div class="row">
+          <input id="addurl" placeholder="youtube url (the version to download)" />
+          <input id="addname" placeholder="name" />
+          <input id="addtags" placeholder="tags, comma separated" list="taglist" />
+          <button id="addbtn">add</button>
+        </div>
+      </section>
+
+      <div id="rows"></div>
+      <datalist id="taglist"></datalist>
+    </div>
+    <script type="module" src="/src/library-page.ts"></script>
+  </body>
+</html>

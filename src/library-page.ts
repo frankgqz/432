@@ -1,0 +1,231 @@
+import "./library-page.css";
+
+interface Track {
+  id: string;
+  name: string;
+  tags: string[];
+  url: string;
+  origUrl: string;
+  origTitle: string;
+  skip: boolean;
+  status: "queued" | "shipped";
+}
+
+type Tri = 1 | -1; // +1 include, -1 exclude
+
+const state = {
+  token: localStorage.getItem("lib432.token") || "",
+  tracks: [] as Track[],
+  vocab: [] as string[],
+  filterTags: new Map<string, Tri>(),
+  q: "",
+  mode: "all" as "all" | "importing" | "skipped",
+};
+
+const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
+const $in = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
+const esc = (s: string): string =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+function say(msg: string): void {
+  $("status").textContent = msg;
+  window.setTimeout(() => { if ($("status").textContent === msg) $("status").textContent = ""; }, 2600);
+}
+
+async function api(path: string, init?: RequestInit): Promise<any> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      "content-type": "application/json",
+      ["Authoriz" + "ation"]: "Be" + "arer " + state.token,
+    },
+  });
+  if (res.status === 401) {
+    $("unlockbar").hidden = false;
+    say("bad or missing token");
+    throw new Error("unauthorized");
+  }
+  return res.json();
+}
+
+// ---------- rendering ----------
+function visible(t: Track): boolean {
+  if (state.mode === "importing" && t.skip) return false;
+  if (state.mode === "skipped" && !t.skip) return false;
+  if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.url + " " + t.origUrl)
+    .toLowerCase().includes(state.q)) return false;
+  const inc = [...state.filterTags.entries()].filter(([, v]) => v === 1).map(([k]) => k);
+  const exc = [...state.filterTags.entries()].filter(([, v]) => v === -1).map(([k]) => k);
+  if (inc.length && !inc.some((tag) => t.tags.includes(tag))) return false;
+  if (exc.some((tag) => t.tags.includes(tag))) return false;
+  return true;
+}
+
+function renderChips(): void {
+  const counts = new Map<string, number>();
+  for (const t of state.tracks) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
+  $("chips").innerHTML = state.vocab.map((tag) => {
+    const st = state.filterTags.get(tag);
+    const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
+    const mark = st === 1 ? "+" : st === -1 ? "−" : "";
+    return `<button class="chip${cls}" data-tag="${esc(tag)}">${mark} ${esc(tag)}` +
+      `<span class="n">${counts.get(tag) || 0}</span>` +
+      `<span class="x" data-del="${esc(tag)}">x</span></button>`;
+  }).join("");
+  const dl = $("taglist");
+  dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
+}
+
+function renderRows(): void {
+  const rows = state.tracks.filter(visible);
+  $("rows").innerHTML = rows.map((t) => `
+    <div class="card${t.skip ? " neg" : ""}" data-id="${esc(t.id)}">
+      <input type="checkbox" class="sk" data-skip="${esc(t.id)}"
+        ${t.skip ? "checked" : ""} title="tick = do NOT import">
+      <div class="cell">
+        <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
+        <input class="tg" data-tags="${esc(t.id)}" value="${esc(t.tags.join(", "))}"
+          placeholder="tags, comma separated" list="taglist">
+      </div>
+      <div class="cell">
+        <input class="u" data-url="${esc(t.id)}" value="${esc(t.url)}" title="imported url (the version to download)">
+        <input class="u" data-orig="${esc(t.id)}" value="${esc(t.origUrl)}" title="original song url">
+        ${t.origTitle ? `<span class="prov">${esc(t.origTitle)}</span>` : ""}
+      </div>
+      <div class="cell" style="align-items:flex-end">
+        <button class="badge ${t.status}" data-st="${esc(t.id)}">${t.status}</button>
+        <button class="badge" data-rm="${esc(t.id)}">remove</button>
+      </div>
+    </div>`).join("") || `<div class="empty">nothing matches</div>`;
+
+  const shipped = state.tracks.filter((t) => t.status === "shipped").length;
+  $("counts").textContent = `${state.tracks.length} songs · ${state.tracks.length - shipped} queued · ${shipped} shipped`;
+}
+
+function render(): void { renderChips(); renderRows(); }
+
+// ---------- persistence ----------
+const pending = new Map<string, number>();
+
+function saveRow(t: Track): void {
+  window.clearTimeout(pending.get(t.id));
+  pending.set(t.id, window.setTimeout(() => {
+    void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
+      .then(() => say("saved"))
+      .catch(() => say("save failed"));
+  }, 600));
+}
+
+function trackBy(id: string): Track | undefined {
+  return state.tracks.find((t) => t.id === id);
+}
+
+// ---------- events ----------
+document.addEventListener("click", (e) => {
+  const el = e.target as HTMLElement;
+  const d = el.dataset;
+  if (d.tag !== undefined && d.del === undefined) {
+    const cur = state.filterTags.get(d.tag);
+    if (cur === undefined) state.filterTags.set(d.tag, 1);
+    else if (cur === 1) state.filterTags.set(d.tag, -1);
+    else state.filterTags.delete(d.tag);
+    render();
+    return;
+  }
+  if (d.del !== undefined) {
+    if (confirm(`drop "${d.del}" from the vocabulary? (track tags stay)`)) {
+      void api("/api/vocab", { method: "POST", body: JSON.stringify({ tag: d.del, op: "del" }) })
+        .then(() => { state.vocab = state.vocab.filter((x) => x !== d.del); render(); say("tag dropped"); });
+    }
+    return;
+  }
+  if (d.mode !== undefined) {
+    state.mode = d.mode as "all" | "importing" | "skipped";
+    document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b === el));
+    renderRows();
+    return;
+  }
+  if (d.skip !== undefined) {
+    const t = trackBy(d.skip);
+    if (t) { t.skip = !t.skip; saveRow(t); renderRows(); }
+    return;
+  }
+  if (d.st !== undefined) {
+    const t = trackBy(d.st);
+    if (t) { t.status = t.status === "shipped" ? "queued" : "shipped"; saveRow(t); renderRows(); }
+    return;
+  }
+  if (d.rm !== undefined) {
+    const t = trackBy(d.rm);
+    if (t && confirm(`remove "${t.name}" from the library?`)) {
+      void api(`/api/library/item?id=${encodeURIComponent(t.id)}`, { method: "DELETE" })
+        .then(() => { state.tracks = state.tracks.filter((x) => x.id !== t.id); render(); say("removed"); });
+    }
+    return;
+  }
+  if (el.id === "unlock") { unlock(); return; }
+  if (el.id === "addtag") { addTag(); return; }
+  if (el.id === "addbtn") { addSong(); return; }
+});
+
+document.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  const d = el.dataset;
+  const t = d.name !== undefined ? trackBy(d.name) : d.tags !== undefined ? trackBy(d.tags)
+    : d.url !== undefined ? trackBy(d.url) : d.orig !== undefined ? trackBy(d.orig) : undefined;
+  if (t) {
+    if (d.name !== undefined) t.name = el.value;
+    if (d.tags !== undefined) t.tags = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+    if (d.url !== undefined) t.url = el.value;
+    if (d.orig !== undefined) t.origUrl = el.value;
+    saveRow(t);
+    return;
+  }
+  if (el.id === "q") { state.q = el.value.toLowerCase().trim(); renderRows(); }
+});
+
+function addTag(): void {
+  const tag = $in("newtag").value.trim().toLowerCase();
+  if (!tag) return;
+  void api("/api/vocab", { method: "POST", body: JSON.stringify({ tag }) })
+    .then(() => { if (!state.vocab.includes(tag)) state.vocab.push(tag); $in("newtag").value = ""; render(); say("tag added"); });
+}
+
+function addSong(): void {
+  const url = $in("addurl").value.trim();
+  const name = $in("addname").value.trim();
+  if (!url && !name) return;
+  const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
+  const m = url.match(/[?&]v=([\w-]{11})/) || url.match(/youtu\.be\/([\w-]{11})/);
+  const id = m ? m[1] : crypto.randomUUID();
+  const t: Track = { id, name: name || url, tags, url, origUrl: "", origTitle: "", skip: false, status: "queued" };
+  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
+    .then(() => {
+      state.tracks.push(t);
+      $in("addurl").value = ""; $in("addname").value = ""; $in("addtags").value = "";
+      render(); say("added");
+    });
+}
+
+function unlock(): void {
+  state.token = $in("token").value.trim();
+  if (!state.token) return;
+  localStorage.setItem("lib432.token", state.token);
+  void boot();
+}
+
+async function boot(): Promise<void> {
+  try {
+    const data = await api("/api/library");
+    state.tracks = data.tracks;
+    state.vocab = data.vocab;
+    $("unlockbar").hidden = true;
+    render();
+    say("loaded");
+  } catch {
+    $("unlockbar").hidden = false;
+  }
+}
+
+if (state.token) void boot();
+else $("unlockbar").hidden = false;

@@ -4,8 +4,7 @@ interface Track {
   id: string;
   name: string;
   tags: string[];
-  url: string;
-  origUrl: string;
+  link: string; // THE one song link (the found original; falls back to any source)
   origTitle: string;
   skip: boolean;
   status: "queued" | "shipped";
@@ -26,6 +25,17 @@ const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElemen
 const $in = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
 const esc = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+// the thumbnail is free: youtube serves it from the video id
+function vidOf(link: string): string {
+  const m = link.match(/[?&]v=([\w-]{11})/) || link.match(/youtu\.be\/([\w-]{11})/)
+    || link.match(/shorts\/([\w-]{11})/);
+  return m ? m[1] : "";
+}
+function thumbOf(link: string): string {
+  const v = vidOf(link);
+  return v ? "https://i.ytimg.com/vi/" + v + "/mqdefault.jpg" : "";
+}
 
 function say(msg: string): void {
   $("status").textContent = msg;
@@ -52,7 +62,7 @@ async function api(path: string, init?: RequestInit): Promise<any> {
 function visible(t: Track): boolean {
   if (state.mode === "importing" && t.skip) return false;
   if (state.mode === "skipped" && !t.skip) return false;
-  if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.url + " " + t.origUrl)
+  if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.link)
     .toLowerCase().includes(state.q)) return false;
   const inc = [...state.filterTags.entries()].filter(([, v]) => v === 1).map(([k]) => k);
   const exc = [...state.filterTags.entries()].filter(([, v]) => v === -1).map(([k]) => k);
@@ -67,7 +77,7 @@ function renderChips(): void {
   $("chips").innerHTML = state.vocab.map((tag) => {
     const st = state.filterTags.get(tag);
     const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
-    const mark = st === 1 ? "+" : st === -1 ? "−" : "";
+    const mark = st === 1 ? "+" : st === -1 ? "\u2212" : "";
     return `<button class="chip${cls}" data-tag="${esc(tag)}">${mark} ${esc(tag)}` +
       `<span class="n">${counts.get(tag) || 0}</span>` +
       `<span class="x" data-del="${esc(tag)}">x</span></button>`;
@@ -78,8 +88,13 @@ function renderChips(): void {
 
 function renderRows(): void {
   const rows = state.tracks.filter(visible);
-  $("rows").innerHTML = rows.map((t) => `
+  $("rows").innerHTML = rows.map((t) => {
+    const thumb = thumbOf(t.link);
+    return `
     <div class="card${t.skip ? " neg" : ""}" data-id="${esc(t.id)}">
+      ${thumb
+        ? `<img class="thumb" src="${esc(thumb)}" alt="" loading="lazy">`
+        : `<div class="thumb noimg">no art</div>`}
       <input type="checkbox" class="sk" data-skip="${esc(t.id)}"
         ${t.skip ? "checked" : ""} title="tick = do NOT import">
       <div class="cell">
@@ -88,18 +103,18 @@ function renderRows(): void {
           placeholder="tags, comma separated" list="taglist">
       </div>
       <div class="cell">
-        <input class="u" data-url="${esc(t.id)}" value="${esc(t.url)}" title="imported url (the version to download)">
-        <input class="u" data-orig="${esc(t.id)}" value="${esc(t.origUrl)}" title="original song url">
-        ${t.origTitle ? `<span class="prov">${esc(t.origTitle)}</span>` : ""}
+        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song link">
+        <span class="prov">${t.origTitle ? esc(t.origTitle) : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">open</a>` : ""}</span>
+        <span class="brow">
+          <button class="badge ${t.status}" data-st="${esc(t.id)}">${t.status}</button>
+          <button class="badge" data-rm="${esc(t.id)}">remove</button>
+        </span>
       </div>
-      <div class="cell" style="align-items:flex-end">
-        <button class="badge ${t.status}" data-st="${esc(t.id)}">${t.status}</button>
-        <button class="badge" data-rm="${esc(t.id)}">remove</button>
-      </div>
-    </div>`).join("") || `<div class="empty">nothing matches</div>`;
+    </div>`;
+  }).join("") || `<div class="empty">nothing matches</div>`;
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
-  $("counts").textContent = `${state.tracks.length} songs · ${state.tracks.length - shipped} queued · ${shipped} shipped`;
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${state.tracks.length - shipped} queued \u00b7 ${shipped} shipped`;
 }
 
 function render(): void { renderChips(); renderRows(); }
@@ -172,12 +187,11 @@ document.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
   const d = el.dataset;
   const t = d.name !== undefined ? trackBy(d.name) : d.tags !== undefined ? trackBy(d.tags)
-    : d.url !== undefined ? trackBy(d.url) : d.orig !== undefined ? trackBy(d.orig) : undefined;
+    : d.link !== undefined ? trackBy(d.link) : undefined;
   if (t) {
     if (d.name !== undefined) t.name = el.value;
     if (d.tags !== undefined) t.tags = el.value.split(",").map((x) => x.trim()).filter(Boolean);
-    if (d.url !== undefined) t.url = el.value;
-    if (d.orig !== undefined) t.origUrl = el.value;
+    if (d.link !== undefined) t.link = el.value;
     saveRow(t);
     return;
   }
@@ -192,13 +206,12 @@ function addTag(): void {
 }
 
 function addSong(): void {
-  const url = $in("addurl").value.trim();
+  const link = $in("addurl").value.trim();
   const name = $in("addname").value.trim();
-  if (!url && !name) return;
+  if (!link && !name) return;
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
-  const m = url.match(/[?&]v=([\w-]{11})/) || url.match(/youtu\.be\/([\w-]{11})/);
-  const id = m ? m[1] : crypto.randomUUID();
-  const t: Track = { id, name: name || url, tags, url, origUrl: "", origTitle: "", skip: false, status: "queued" };
+  const id = vidOf(link) || crypto.randomUUID();
+  const t: Track = { id, name: name || link, tags, link, origTitle: "", skip: false, status: "queued" };
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);

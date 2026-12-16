@@ -36,6 +36,7 @@ export default {
             name: r.name,
             tags: JSON.parse(r.tags || "[]"),
             url: r.imported_url || "",
+            link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
             origTitle: r.orig_title || "",
             skip: !!r.skip,
@@ -51,17 +52,16 @@ export default {
         const rows = body.tracks || (body.track ? [body.track] : []);
         if (!rows.length) return json({ error: "no rows" }, 400);
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, imported_url, orig_url, orig_title, skip, status) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET " +
-            "name=?2, tags=?3, imported_url=?4, orig_url=?5, orig_title=?6, skip=?7, status=?8",
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, skip, status) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(id) DO UPDATE SET " +
+            "name=?2, tags=?3, orig_url=?4, orig_title=?5, skip=?6, status=?7",
         );
         for (const t of rows) {
           await stmt.bind(
             String(t.id || crypto.randomUUID()),
             String(t.name || ""),
             JSON.stringify(t.tags || []),
-            String(t.url || ""),
-            String(t.origUrl || ""),
+            String(t.link || t.origUrl || t.url || ""),
             String(t.origTitle || ""),
             t.skip ? 1 : 0,
             t.status === "shipped" ? "shipped" : "queued",

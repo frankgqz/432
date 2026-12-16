@@ -73,7 +73,25 @@
  Domain = Custom Domains tab -> 432.gqz.app (writes the record + cert).
  Verify the DEPLOYED artifact after (the deployed-state law).
 
+## The library surface (Frank's call, 2026-12-12)
+- Two pages, never merged: `/` = the driver (PWA, big targets,
+ offline-tolerant), `/library` = the workbench (the D1-backed
+ manager: rows, tags, urls, ordering, the download queue).
+- The checkbox "load into player" IS the bridge (declarative): the
+ player's list = rows with `wanted=1` AND `status=shipped`. There is
+ no send button by design - ticking is sending.
+- The download queue is opt-in per row: the download button sets
+ `requested=1` (the lane's only door); the checkbox never queues.
+- Tag filter lives in both: the full machinery in /library, a small
+ strip in the player ("just this tag") = later.
+- Links store the canonical `https://www.youtube.com/watch?v=<id>`
+ form; names = the official youtube titles; durations measured at
+ import (the lane) and healed when a link swaps.
+
 ## Open threads
+→ The remote loader: the player fetches ticked+shipped rows from the
+ shelf on `main` -> decodeAudioData. Blocked on the door pick:
+ caddy + audio.gqz.app (needs one DNS record) vs tailnet.
 → PWA icons (the manifest's icons array is empty = install prompt is weak).
 → The YouTube playlist tab (rate-trick only).
 → Service worker (offline shell).

@@ -20,15 +20,15 @@ bytes — the server fails closed if `SHELF_TOKEN` is unset.
 # 1. docker
 curl -fsSL https://get.docker.com | sudo sh
 
-# 2. the shelf home + the music (synced from the PC's 432/music folder)
-sudo mkdir -p /srv/shelf
-rsync -avz --progress /code/craft/432/music/ frank@<ip>:/srv/shelf/
+# 2. the music home + the library (a copy of the PC's 432/music folder)
+sudo mkdir -p /srv/432
+rsync -avz --progress /code/craft/432/music/ frank@<ip>:/srv/432/
 
 # 3. the server
-cd repo/server && docker build -t shelf .
-docker run -d --name shelf --restart unless-stopped \
+cd repo/server && docker build -t 432 .
+docker run -d --name 432 --restart unless-stopped \
   -e SHELF_TOKEN=$(openssl rand -hex 24) \
-  -v /srv/shelf:/shelf:ro -p 8080:8080 shelf
+  -v /srv/432:/shelf:ro -p 8080:8080 432
 ```
 
 the token gets generated once on the VM and pasted into the phone loader's

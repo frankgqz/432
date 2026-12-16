@@ -27,7 +27,7 @@ export default {
       // ---------- the library ----------
       if (url.pathname === "/api/library" && req.method === "GET") {
         const tracks = await db.prepare(
-          "SELECT id, name, tags, imported_url, orig_url, orig_title, skip, status, ord, secs FROM tracks ORDER BY ord, added_at, name",
+          "SELECT id, name, tags, imported_url, orig_url, orig_title, wanted, status, ord, secs FROM tracks ORDER BY ord, added_at, name",
         ).all();
         const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();
         const purges = await db.prepare("SELECT name FROM purges").all();
@@ -40,7 +40,7 @@ export default {
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
             origTitle: r.orig_title || "",
-            skip: !!r.skip,
+            wanted: !!r.wanted,
             status: r.status,
             ord: r.ord || 0,
             secs: r.secs || 0,
@@ -56,9 +56,9 @@ export default {
         const rows = body.tracks || (body.track ? [body.track] : []);
         if (!rows.length) return json({ error: "no rows" }, 400);
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, skip, status, ord, secs) " +
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, wanted, status, ord, secs) " +
             "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(id) DO UPDATE SET " +
-            "name=?2, tags=?3, orig_url=?4, orig_title=?5, skip=?6, status=?7, ord=?8, secs=?9",
+            "name=?2, tags=?3, orig_url=?4, orig_title=?5, wanted=?6, status=?7, ord=?8, secs=?9",
         );
         for (const t of rows) {
           await stmt.bind(
@@ -67,7 +67,7 @@ export default {
             JSON.stringify(t.tags || []),
             String(t.link || t.origUrl || t.url || ""),
             String(t.origTitle || ""),
-            t.skip ? 1 : 0,
+            t.wanted !== false ? 1 : 0,
             t.status === "shipped" ? "shipped" : "queued",
             Number(t.ord) || 0,
             Number(t.secs) || 0,

@@ -4,11 +4,11 @@ interface Track {
   id: string;
   name: string;
   tags: string[];
-  link: string; // THE one song link (the found original; falls back to any source)
+  link: string; // the full song url (any paste form resolves to it)
   origTitle: string;
   ord: number;
   secs: number;
-  skip: boolean;
+  wanted: boolean; // the checkbox: load into player (tick = in the download queue)
   status: "queued" | "shipped";
 }
 
@@ -29,7 +29,6 @@ const esc = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 // the thumbnail is free: youtube serves it from the video id
-// (any paste form resolves to the bare 11-char id - Frank's ask)
 function vidOf(link: string): string {
   const bare = link.trim();
   if (/^[\w-]{11}$/.test(bare)) return bare;
@@ -37,10 +36,10 @@ function vidOf(link: string): string {
     || link.match(/shorts\/([\w-]{11})/) || link.match(/embed\/([\w-]{11})/);
   return m ? m[1] : "";
 }
-// the one stored style: the bare id when we can find one, else the raw text
+// the one stored style: the full url (Frank's call - the stub is gone)
 function normLink(s: string): string {
   const v = vidOf(s);
-  return v || s.trim();
+  return v ? "https://www.youtube.com/watch?v=" + v : s.trim();
 }
 function openOf(link: string): string {
   const v = vidOf(link);
@@ -79,8 +78,8 @@ async function api(path: string, init?: RequestInit): Promise<any> {
 
 // ---------- rendering ----------
 function visible(t: Track): boolean {
-  if (state.mode === "importing" && t.skip) return false;
-  if (state.mode === "skipped" && !t.skip) return false;
+  if (state.mode === "importing" && !t.wanted) return false;
+  if (state.mode === "skipped" && t.wanted) return false;
   if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.link)
     .toLowerCase().includes(state.q)) return false;
   const inc = [...state.filterTags.entries()].filter(([, v]) => v === 1).map(([k]) => k);
@@ -105,32 +104,40 @@ function renderChips(): void {
   dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
 }
 
+function badgeFor(t: Track): string {
+  if (t.status === "shipped") {
+    return `<button class="badge shipped" data-st="${esc(t.id)}" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
+  }
+  return t.wanted
+    ? `<button class="badge qon" data-st="${esc(t.id)}" title="in the download queue - the lane will fetch it">queued</button>`
+    : `<button class="badge qoff" data-st="${esc(t.id)}" title="not in the processing queue - tick load to queue it">queued</button>`;
+}
+
 function renderRows(): void {
   const rows = state.tracks.filter(visible);
   $("rows").innerHTML = rows.map((t) => {
     const thumb = thumbOf(t.link);
     return `
-    <div class="card${t.skip ? " neg" : ""}" data-id="${esc(t.id)}" draggable="true">
-      <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="–" title="the order in the playlist">
+    <div class="card${t.wanted ? "" : " neg"}" data-id="${esc(t.id)}" draggable="true">
+      <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="\u2013" title="the order in the playlist">
       <div class="artcell">
         ${thumb
           ? `<img class="thumb" src="${esc(thumb)}" alt="" loading="lazy">`
           : `<div class="thumb noimg">no art</div>`}
         <span class="dur">${t.secs ? mmss(t.secs) : ""}</span>
       </div>
-      <input type="checkbox" class="sk" data-skip="${esc(t.id)}"
-        ${t.skip ? "checked" : ""} title="tick = never download this one">
+      <input type="checkbox" class="sk" data-want="${esc(t.id)}"
+        ${t.wanted ? "checked" : ""} title="load into player - tick = it goes in the download queue">
       <div class="cell">
         <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
         <input class="tg" data-tags="${esc(t.id)}" value="${esc(t.tags.join(", "))}"
           placeholder="tags, comma separated" list="taglist">
       </div>
       <div class="cell">
-        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="paste any youtube form - it resolves to the id on enter">
-        ${t.origTitle ? `<span class="prov">${esc(t.origTitle)}</span>` : ""}
+        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
         <span class="brow">
           ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
-          <button class="badge ${t.status}" data-st="${esc(t.id)}" title="${t.status === "shipped" ? "downloaded, converted, verified on the server" : "the download lane will fetch it"}">${t.status}</button>
+          ${badgeFor(t)}
           <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
         </span>
       </div>
@@ -138,7 +145,9 @@ function renderRows(): void {
   }).join("") || `<div class="empty">nothing matches</div>`;
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${state.tracks.length - shipped} queued (awaiting download) \u00b7 ${shipped} shipped (verified on the server)`;
+  const inq = state.tracks.filter((t) => t.status === "queued" && t.wanted).length;
+  const outq = state.tracks.length - shipped - inq;
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} in the download queue \u00b7 ${outq} not queued \u00b7 ${shipped} shipped (in ubuntu)`;
 }
 
 function render(): void { renderChips(); renderRows(); }
@@ -157,6 +166,26 @@ function saveRow(t: Track): void {
 
 function trackBy(id: string): Track | undefined {
   return state.tracks.find((t) => t.id === id);
+}
+
+// ---------- ordering ----------
+function renumber(): void { state.tracks.forEach((t, i) => { t.ord = i + 1; }); }
+
+function saveAll(): void {
+  void api("/api/library", { method: "POST", body: JSON.stringify({ tracks: state.tracks }) })
+    .then(() => say("order saved"))
+    .catch(() => say("save failed"));
+}
+
+function moveTo(t: Track, to: number): void {
+  const from = state.tracks.indexOf(t);
+  if (from < 0) return;
+  const dest = Math.max(0, Math.min(state.tracks.length - 1, to));
+  state.tracks.splice(from, 1);
+  state.tracks.splice(dest, 0, t);
+  renumber();
+  render();
+  saveAll();
 }
 
 // ---------- events ----------
@@ -184,9 +213,9 @@ document.addEventListener("click", (e) => {
     renderRows();
     return;
   }
-  if (d.skip !== undefined) {
-    const t = trackBy(d.skip);
-    if (t) { t.skip = !t.skip; saveRow(t); renderRows(); }
+  if (d.want !== undefined) {
+    const t = trackBy(d.want);
+    if (t) { t.wanted = !t.wanted; saveRow(t); renderRows(); }
     return;
   }
   if (d.st !== undefined) {
@@ -223,27 +252,6 @@ document.addEventListener("input", (e) => {
   if (el.id === "q") { state.q = el.value.toLowerCase().trim(); renderRows(); }
 });
 
-// ---------- ordering ----------
-function renumber(): void { state.tracks.forEach((t, i) => { t.ord = i + 1; }); }
-
-function saveAll(): void {
-  void api("/api/library", { method: "POST", body: JSON.stringify({ tracks: state.tracks }) })
-    .then(() => say("order saved"))
-    .catch(() => say("save failed"));
-}
-
-// move to a slot: the song takes the number, the others slide (Frank's ask)
-function moveTo(t: Track, to: number): void {
-  const from = state.tracks.indexOf(t);
-  if (from < 0) return;
-  const dest = Math.max(0, Math.min(state.tracks.length - 1, to));
-  state.tracks.splice(from, 1);
-  state.tracks.splice(dest, 0, t);
-  renumber();
-  render();
-  saveAll();
-}
-
 document.addEventListener("change", (e) => {
   const el = e.target as HTMLInputElement;
   const d = el.dataset;
@@ -255,9 +263,8 @@ document.addEventListener("change", (e) => {
   if (d.link !== undefined) {
     const t = trackBy(d.link);
     if (!t) return;
-    // replacing the URL = the song changed source: the art follows and a
+    // replacing the url = the song changed source: the art follows and a
     // shipped row goes back in the queue so the lane fetches the new one.
-    // any pasted youtube form resolves to the bare id (on enter/blur).
     t.link = normLink(el.value);
     el.value = t.link;
     if (t.status === "shipped") t.status = "queued";
@@ -309,7 +316,7 @@ function addSong(): void {
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
   const id = vidOf(link) || crypto.randomUUID();
   const nextOrd = state.tracks.reduce((m, x) => Math.max(m, x.ord || 0), 0) + 1;
-  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0, skip: false, status: "queued" };
+  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0, wanted: true, status: "queued" };
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);

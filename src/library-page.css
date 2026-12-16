@@ -113,5 +113,7 @@ button:hover { border-color: #4a7fb5; }
   text-decoration: none; display: inline-block;
 }
 .badge.open { color: #4a7fb5; border-color: #2c4a66; }
-.badge.shipped { color: #3d8b57; border-color: #2c5138; }
+.badge.shipped { color: #4a7fb5; border-color: #2c4a66; }
+.badge.qon { color: #3d8b57; border-color: #2c5138; }
+.badge.qoff { color: #6b6b78; border-color: #2a2a33; opacity: .65; }
 .empty { color: #6b6b78; font-size: 12px; padding: 18px 2px; }

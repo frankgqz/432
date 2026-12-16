@@ -92,7 +92,7 @@ function renderRows(): void {
   $("rows").innerHTML = rows.map((t) => {
     const thumb = thumbOf(t.link);
     return `
-    <div class="card${t.skip ? " neg" : ""}" data-id="${esc(t.id)}">
+    <div class="card${t.skip ? " neg" : ""}" data-id="${esc(t.id)}" draggable="true">
       <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="–" title="the order in the playlist">
       ${thumb
         ? `<img class="thumb" src="${esc(thumb)}" alt="" loading="lazy">`
@@ -199,6 +199,75 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (el.id === "q") { state.q = el.value.toLowerCase().trim(); renderRows(); }
+});
+
+// ---------- ordering ----------
+function renumber(): void { state.tracks.forEach((t, i) => { t.ord = i + 1; }); }
+
+function saveAll(): void {
+  void api("/api/library", { method: "POST", body: JSON.stringify({ tracks: state.tracks }) })
+    .then(() => say("order saved"))
+    .catch(() => say("save failed"));
+}
+
+// move to a slot: the song takes the number, the others slide (Frank's ask)
+function moveTo(t: Track, to: number): void {
+  const from = state.tracks.indexOf(t);
+  if (from < 0) return;
+  const dest = Math.max(0, Math.min(state.tracks.length - 1, to));
+  state.tracks.splice(from, 1);
+  state.tracks.splice(dest, 0, t);
+  renumber();
+  render();
+  saveAll();
+}
+
+document.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  const d = el.dataset;
+  if (d.ord !== undefined) {
+    const t = trackBy(d.ord);
+    if (t) moveTo(t, (Number(el.value) || 1) - 1);
+    return;
+  }
+  if (d.link !== undefined) {
+    const t = trackBy(d.link);
+    if (!t) return;
+    // replacing the URL = the song changed source: the art follows and a
+    // shipped row goes back in the queue so the lane fetches the new one
+    if (t.status === "shipped") t.status = "queued";
+    saveRow(t);
+    renderRows();
+  }
+});
+
+// drag to reorder (the card drags; drop lands before the target)
+let dragId = "";
+document.addEventListener("dragstart", (e) => {
+  const card = (e.target as HTMLElement).closest(".card") as HTMLElement | null;
+  if (!card) return;
+  dragId = card.dataset.id || "";
+  card.classList.add("dragging");
+  (e as DragEvent).dataTransfer?.setData("text/plain", dragId);
+});
+document.addEventListener("dragend", () => {
+  document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore"));
+  dragId = "";
+});
+document.addEventListener("dragover", (e) => {
+  if (!dragId) return;
+  e.preventDefault();
+  const card = (e.target as HTMLElement).closest(".card") as HTMLElement | null;
+  document.querySelectorAll(".card").forEach((c) => c.classList.toggle("dropbefore", c === card));
+});
+document.addEventListener("drop", (e) => {
+  if (!dragId) return;
+  e.preventDefault();
+  const card = (e.target as HTMLElement).closest(".card") as HTMLElement | null;
+  const t = trackBy(dragId);
+  const target = card ? trackBy(card.dataset.id || "") : undefined;
+  dragId = "";
+  if (t && target && t !== target) moveTo(t, state.tracks.indexOf(target));
 });
 
 function addTag(): void {

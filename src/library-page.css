@@ -15,7 +15,10 @@ body {
   gap: 14px;
 }
 h1 { font-size: 18px; margin: 0; letter-spacing: 0.02em; }
-.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 2px 0 8px; }
+[hidden] { display: none !important; }
+.card.dragging { opacity: .45; }
+.card.dropbefore { box-shadow: inset 0 2px 0 #4a7fb5; }
 .cap { font-size: 11px; color: #6b6b78; margin-bottom: 6px; }
 .hint { font-size: 11px; color: #6b6b78; }
 #counts { font-size: 11px; color: #6b6b78; }

@@ -21,7 +21,7 @@ import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 SHELF = Path(os.environ.get("SHELF_DIR", "/shelf")).resolve()
 TOKEN = os.environ.get("SHELF_TOKEN", "")
@@ -85,7 +85,7 @@ class Shelf(BaseHTTPRequestHandler):
             return self._send(200, ("\n".join(lines) + "\n").encode())
 
         if path.startswith("/files/"):
-            name = path[len("/files/"):]
+            name = unquote(path[len("/files/"):])  # url-encoded names (spaces)
             target = (SHELF / name).resolve()
             if SHELF not in target.parents or not target.is_file():
                 return self._send(404, b"not found")

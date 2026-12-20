@@ -17,6 +17,28 @@ function authorized(req, env) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/audio/")) {
+      // the player's door to the shelf: the browser only carries the library
+      // token (the same one it already has for /api/library); the shelf's own
+      // key never leaves this worker. whole files, decodeAudioData downstream.
+      if (!authorized(req, env)) return json({ error: "unauthorized" }, 401);
+      const name = decodeURIComponent(url.pathname.slice("/audio/".length));
+      if (!/^[^/\\]+\.(mp3|flac|wav|m4a|ogg|opus|aac)$/i.test(name)) {
+        return json({ error: "bad name" }, 400);
+      }
+      const upstream = await fetch("https://audio.gqz.app/files/" + encodeURIComponent(name), {
+        headers: { Authorization: "Bearer " + (env.SHELF_TOKEN || "") },
+      });
+      if (!upstream.ok) return json({ error: "shelf " + upstream.status }, upstream.status);
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          "Content-Type": upstream.headers.get("Content-Type") || "audio/mpeg",
+          "Content-Length": upstream.headers.get("Content-Length") || "",
+          "Cache-Control": "private, max-age=86400",
+        },
+      });
+    }
     if (!url.pathname.startsWith("/api/")) {
       return env.ASSETS.fetch(req); // static assets (also safe with run_worker_first)
     }

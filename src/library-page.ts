@@ -11,6 +11,7 @@ interface Track {
   wanted: boolean; // the checkbox: load into player
   requested: boolean; // the download button: the row is IN the queue only when this is true
   status: "queued" | "shipped";
+  file?: string; // the name actually on the shelf (the lane's safe() mangles a few chars)
 }
 
 type Tri = 1 | -1; // +1 include, -1 exclude
@@ -140,7 +141,7 @@ function renderRows(): void {
         <span class="dur">${t.secs ? mmss(t.secs) : ""}</span>
       </div>
       <input type="checkbox" class="sk" data-want="${esc(t.id)}"
-        ${t.wanted ? "checked" : ""} title="load into player - tick = it goes in the download queue">
+        ${t.wanted ? "checked" : ""} title="load into player - the player picks up ticked songs">
       <div class="cell">
         <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
         <div class="tags">
@@ -153,6 +154,7 @@ function renderRows(): void {
         <span class="brow">
           ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
           ${badgeFor(t)}
+          ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
           <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
         </span>
       </div>
@@ -242,6 +244,16 @@ document.addEventListener("click", (e) => {
     state.mode = d.mode as "all" | "importing" | "skipped";
     document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b === el));
     renderRows();
+    return;
+  }
+  if (d.play !== undefined) {
+    // playing from the library opens the player (Frank 2026-12-20) - playing
+    // a song is also what "load into player" means, so tick it on the way out
+    const t = trackBy(d.play);
+    if (t && t.status === "shipped") {
+      if (!t.wanted) { t.wanted = true; saveNow(t); renderRows(); }
+      location.href = "/?play=" + encodeURIComponent(t.file || t.name + ".mp3");
+    }
     return;
   }
   if (d.want !== undefined) {

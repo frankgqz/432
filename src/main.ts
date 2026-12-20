@@ -245,4 +245,29 @@ function authH(tok: string): Record<string, string> {
 }
 
 $("sync").onclick = () => void syncFromShelf();
-void refreshList().then(() => void syncFromShelf());
+
+// a /?play=<file> link (the library's play button): wait for the sync, then
+// start that song. audio needs a gesture and a fresh page has none (the tap
+// that brought us here doesn't carry over) - so show the song at once and
+// start on the first tap here, which IS the gesture.
+function handlePlayParam(): void {
+  const p = new URLSearchParams(location.search).get("play");
+  if (!p) return;
+  history.replaceState(null, "", location.pathname);
+  const i = tracks.findIndex((t) => t.name === p);
+  if (i < 0) {
+    $("syncStatus").textContent = "not on this device - tick 'load' in /library and sync";
+    return;
+  }
+  $("title").textContent = tracks[i].name.replace(/\.[a-z0-9]+$/i, "");
+  const startIt = () => void playIndex(i);
+  const act = (navigator as any).userActivation;
+  if (act && act.hasBeenActive) { startIt(); return; }
+  $("syncStatus").textContent = "tap anywhere to start";
+  document.addEventListener("pointerdown", () => {
+    $("syncStatus").textContent = "";
+    startIt();
+  }, { once: true });
+}
+
+void refreshList().then(async () => { await syncFromShelf(); handlePlayParam(); });

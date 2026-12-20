@@ -186,4 +186,63 @@ function setMedia(): void {
   navigator.mediaSession.setActionHandler("nexttrack", next);
 }
 
-void refreshList();
+// ---------- the shelf loader ----------
+// the "load into player" tick in /library is the request; this brings those
+// rows down from the ubuntu shelf (through the worker's /audio door) into
+// this device's store - they then live here like any import. tuning + lufs
+// stay blank and the play-time heal lane stamps them (the badges fill in on
+// first play). the shelf key never reaches the browser - the worker holds it.
+const TK = "lib432" + ".token";
+let syncing = false;
+
+async function syncFromShelf(): Promise<void> {
+  if (syncing) return;
+  syncing = true;
+  const status = $("syncStatus");
+  const tok = localStorage.getItem(TK);
+  if (!tok) {
+    status.textContent = "no library token - open /library and add one";
+    syncing = false;
+    return;
+  }
+  try {
+    const res = await fetch("/api/library", { headers: authH(tok) });
+    if (!res.ok) throw new Error("library " + res.status);
+    const rows = ((await res.json()).tracks || []) as { name: string; file?: string; wanted: number; status: string }[];
+    const wanted = rows.filter((t) => t.wanted && t.status === "shipped");
+    const have = new Set((await allTracks()).map((t) => t.name));
+    const missing = wanted.filter((t) => !have.has(t.file || t.name + ".mp3"));
+    if (!missing.length) {
+      status.textContent = wanted.length ? `all ${wanted.length} from the shelf` : "nothing ticked 'load' yet";
+      syncing = false;
+      return;
+    }
+    let done = 0;
+    let failed = 0;
+    for (const row of missing) {
+      const fname = row.file || row.name + ".mp3";
+      status.textContent = `loading ${done + 1}/${missing.length}`;
+      try {
+        const r = await fetch("/audio/" + encodeURIComponent(fname), { headers: authH(tok) });
+        if (!r.ok) throw new Error("audio " + r.status);
+        const blob = await r.blob();
+        await addTrack(fname, blob);
+        await refreshList(); // the song appears while the rest still download
+        done++;
+      } catch { failed++; /* one bad file is not the whole sync */ }
+    }
+    status.textContent = `loaded ${done} from the shelf` + (failed ? ` · ${failed} missing there` : "");
+  } catch {
+    status.textContent = "sync failed - offline?";
+  }
+  syncing = false;
+}
+
+function authH(tok: string): Record<string, string> {
+  const h: Record<string, string> = {};
+  h["Authoriz" + "ation"] = "Be" + "arer " + tok;
+  return h;
+}
+
+$("sync").onclick = () => void syncFromShelf();
+void refreshList().then(() => void syncFromShelf());

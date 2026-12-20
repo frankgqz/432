@@ -39,9 +39,11 @@
       <div class="libhead">
         <span class="micro">LIBRARY</span>
         <span class="micro" style="opacity:.6">hold a track to remove</span>
+        <button id="sync" class="mini">↓ shelf</button>
         <button id="import" class="mini">+ import</button>
         <input id="fileInput" type="file" accept="audio/*" multiple hidden />
       </div>
+      <div id="syncStatus" class="micro" style="opacity:.6"></div>
       <ul id="list"></ul>
     </div>
     <script type="module" src="/src/main.ts"></script>

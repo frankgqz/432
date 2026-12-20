@@ -49,7 +49,7 @@ export default {
       // ---------- the library ----------
       if (url.pathname === "/api/library" && req.method === "GET") {
         const tracks = await db.prepare(
-          "SELECT id, name, tags, imported_url, orig_url, orig_title, wanted, requested, status, ord, secs FROM tracks ORDER BY ord, added_at, name",
+          "SELECT id, name, tags, imported_url, orig_url, orig_title, wanted, requested, status, ord, secs, file FROM tracks ORDER BY ord, added_at, name",
         ).all();
         const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();
         const purges = await db.prepare("SELECT name FROM purges").all();
@@ -67,6 +67,7 @@ export default {
             status: r.status,
             ord: r.ord || 0,
             secs: r.secs || 0,
+            file: r.file || "",
           })),
           vocab: vocab.results.map((r) => r.tag),
           purges: purges.results.map((r) => r.name),
@@ -79,9 +80,9 @@ export default {
         const rows = body.tracks || (body.track ? [body.track] : []);
         if (!rows.length) return json({ error: "no rows" }, 400);
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, wanted, requested, status, ord, secs) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(id) DO UPDATE SET " +
-            "name=?2, tags=?3, orig_url=?4, orig_title=?5, wanted=?6, requested=?7, status=?8, ord=?9, secs=?10",
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, wanted, requested, status, ord, secs, file) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(id) DO UPDATE SET " +
+            "name=?2, tags=?3, orig_url=?4, orig_title=?5, wanted=?6, requested=?7, status=?8, ord=?9, secs=?10, file=?11",
         );
         for (const t of rows) {
           await stmt.bind(
@@ -95,6 +96,7 @@ export default {
             t.status === "shipped" ? "shipped" : "queued",
             Number(t.ord) || 0,
             Number(t.secs) || 0,
+            String(t.file || ""),
           ).run();
         }
         return json({ saved: rows.length });

@@ -167,7 +167,29 @@ function renderRows(): void {
   $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} in the download queue \u00b7 ${outq} not queued \u00b7 ${shipped} shipped (in ubuntu)`;
 }
 
-function render(): void { renderChips(); renderRows(); }
+function render(): void { renderChips(); renderRows(); renderBar(); }
+
+// the playlist bar (Frank 2026-12-21): the selection's home + the send.
+// selected = the load ticks, and they live in the db - so the selection is
+// remembered across visits. send = the player receives the ticked songs
+// (and stages the first ready one to play).
+function renderBar(): void {
+  const sel = state.tracks.filter((t) => t.wanted);
+  const ready = sel.filter((t) => t.status === "shipped");
+  const el = $("playcount");
+  if (!el) return;
+  el.textContent = sel.length
+    ? `playlist · ${sel.length} selected` + (ready.length < sel.length ? ` · ${ready.length} ready` : "")
+    : "nothing selected - tick load to build the playlist";
+}
+
+$("sendplayer").onclick = () => {
+  const sel = state.tracks.filter((t) => t.wanted);
+  const ready = sel.filter((t) => t.status === "shipped").sort((a, b) => (a.ord || 0) - (b.ord || 0));
+  if (!sel.length) { say("tick load on the songs you want first"); return; }
+  const first = ready[0];
+  location.href = first ? "/?play=" + encodeURIComponent(first.file || first.name + ".mp3") : "/";
+};
 
 // ---------- persistence ----------
 const pending = new Map<string, number>();
@@ -258,7 +280,7 @@ document.addEventListener("click", (e) => {
   }
   if (d.want !== undefined) {
     const t = trackBy(d.want);
-    if (t) { t.wanted = !t.wanted; saveNow(t); renderRows(); }
+    if (t) { t.wanted = !t.wanted; saveNow(t); render(); }
     return;
   }
   if (d.qbtn !== undefined) {

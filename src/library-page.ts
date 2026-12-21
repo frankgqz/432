@@ -127,7 +127,7 @@ function renderChips(): void {
 function badgeFor(t: Track): string {
   // live progress straight from the lane (Frank 2026-12-21: "see the progress")
   if (t.progress) {
-    return `<button class="badge qon" title="the lane is on it">${esc(t.progress)}</button>`;
+    return `<button class="badge ${t.progress === "failed" ? "qoff" : "qon"}" title="the lane is on it">${esc(t.progress)}</button>`;
   }
   if (t.status === "shipped") {
     return `<button class="badge shipped" data-st="${esc(t.id)}" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
@@ -197,8 +197,9 @@ function renderBar(): void {
 
 function tunBadge(t: Track): string {
   const v = tuningBy.get(t.file || t.name + ".mp3");
-  const label = tuningLabel(v ? { cents: v.cents, confidence: v.confidence } : undefined);
-  return `<span class="badge tun${label === "432" ? " hot" : ""}">${label}</span>`;
+  const label = tuningLabel(v && v.confidence != null ? { cents: v.cents ?? 0, confidence: v.confidence } : undefined);
+  const extra = [v?.key || "", v?.bpm ? String(v.bpm) : ""].filter(Boolean).join(" · ");
+  return `<span class="badge tun${label === "432" ? " hot" : ""}">${label}${extra ? " · " + esc(extra) : ""}</span>`;
 }
 
 $("sendplayer").onclick = () => playPlaylist();
@@ -218,14 +219,16 @@ function authH(tok: string): Record<string, string> {
 }
 
 let cacheBy = new Map<string, CacheTrack>();
-const tuningBy = new Map<string, { cents: number; confidence: number }>();
+const tuningBy = new Map<string, { cents?: number | null; confidence?: number | null; key?: string | null; bpm?: number | null }>();
 
 async function loadCache(): Promise<void> {
   const all = await allTracks();
   cacheBy = new Map(all.map((c) => [c.name, c]));
   for (const c of all) {
     if (c.tuningCents != null && c.tuningConfidence != null && c.tuningConfidence > 0.2) {
-      tuningBy.set(c.name, { cents: c.tuningCents, confidence: c.tuningConfidence });
+      tuningBy.set(c.name, { cents: c.tuningCents, confidence: c.tuningConfidence, key: c.key ?? null, bpm: c.bpm ?? null });
+    } else if (c.key != null || c.bpm != null) {
+      tuningBy.set(c.name, { cents: null, confidence: null, key: c.key ?? null, bpm: c.bpm ?? null });
     }
   }
 }
@@ -612,8 +615,8 @@ function handlePlayParam(): void {
 }
 
 initPlayer();
-setHealHook((name, cents, confidence) => {
-  tuningBy.set(name, { cents, confidence });
+setHealHook((name, info) => {
+  tuningBy.set(name, info);
   renderRows();
 });
 

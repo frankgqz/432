@@ -3,9 +3,9 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
-import { analyzeTuningFromBuffer } from "./tuning";
+import { analyzeTuningFromBuffer, analyzeKeyFromBuffer, analyzeTempoFromBuffer } from "./tuning";
 import { analyzeLufsFromBuffer } from "./loudness";
-import { updateTuning, updateLufs } from "./library";
+import { updateTuning, updateLufs, updateAnalysis } from "./library";
 
 export interface Loaded {
   blob: Blob;
@@ -13,6 +13,15 @@ export interface Loaded {
   tuningCents?: number | null;
   tuningConfidence?: number | null;
   lufs?: number | null;
+  key?: string | null;
+  bpm?: number | null;
+}
+
+export interface AnalysisInfo {
+  cents?: number | null;
+  confidence?: number | null;
+  key?: string | null;
+  bpm?: number | null;
 }
 
 export interface PlayItem {
@@ -26,11 +35,11 @@ const engine = new Engine();
 
 let items: PlayItem[] = [];
 let index = -1;
-let healHook: ((name: string, cents: number, confidence: number) => void) | null = null;
+let healHook: ((name: string, info: AnalysisInfo) => void) | null = null;
 
-// the rows paint badges from the tuning votes; this is how the heal lane
+// the rows paint badges from the votes; this is how the heal lane
 // tells them a vote landed (Frank 2026-11-21: "?" badges read as missing)
-export function setHealHook(fn: (name: string, cents: number, confidence: number) => void): void {
+export function setHealHook(fn: (name: string, info: AnalysisInfo) => void): void {
   healHook = fn;
 }
 
@@ -47,12 +56,29 @@ async function start(i: number): Promise<void> {
   engine.setTrackLufs(got.lufs ?? null);
   // the same self-heal lane the player has always had: first play stamps
   // the tuning verdict + loudness into the cache entry
+  const info: AnalysisInfo = {
+    cents: got.tuningCents ?? null,
+    confidence: got.tuningConfidence ?? null,
+    key: got.key ?? null,
+    bpm: got.bpm ?? null,
+  };
   if (got.cacheId && (got.tuningConfidence == null || got.tuningConfidence <= 0.20)) {
     try {
       const tun = analyzeTuningFromBuffer(engine.bufferForAnalysis());
       engine.setTrackCents(tun.cents);
       void updateTuning(got.cacheId, tun);
-      healHook?.(it.name, tun.cents, tun.confidence);
+      info.cents = tun.cents;
+      info.confidence = tun.confidence;
+    } catch { /* keep the ? */ }
+  }
+  if (got.cacheId && (got.key == null || got.bpm == null)) {
+    // the original key + tempo (Frank 2026-12-22: "yes please")
+    try {
+      const key = analyzeKeyFromBuffer(engine.bufferForAnalysis());
+      const bpm = analyzeTempoFromBuffer(engine.bufferForAnalysis());
+      void updateAnalysis(got.cacheId, { key, bpm });
+      info.key = key || null;
+      info.bpm = bpm || null;
     } catch { /* keep the ? */ }
   }
   if (got.cacheId && got.lufs == null) {
@@ -62,6 +88,7 @@ async function start(i: number): Promise<void> {
       void updateLufs(got.cacheId, lufs);
     } catch { /* raw loudness */ }
   }
+  healHook?.(it.name, info);
   $("title").textContent = it.title;
   setMedia();
 }

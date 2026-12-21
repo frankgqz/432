@@ -7,6 +7,8 @@ export interface Track {
   tuningCents?: number | null;  // the source's detected tuning (null = unknown)
   tuningConfidence?: number;
   lufs?: number | null;       // measured LUFS (null = not measured yet)
+  key?: string | null;        // the original key signature ("Am"; null = unknown)
+  bpm?: number | null;        // the original tempo (null = unknown)
 }
 
 const DB = "432", STORE = "tracks";
@@ -44,6 +46,22 @@ export async function addTrack(name: string, blob: Blob, tuning?: { cents: numbe
     const req = db.transaction(STORE, "readwrite").objectStore(STORE).add(track);
     req.onsuccess = () => res(track);
     req.onerror = () => rej(req.error);
+  });
+}
+
+export async function updateAnalysis(id: string, patch: Partial<Track>): Promise<void> {
+  // the heal lane's generic stamp (key + bpm ride with the tuning votes)
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    const get = store.get(id);
+    get.onsuccess = () => {
+      const row = get.result;
+      if (row) store.put({ ...row, ...patch });
+    };
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
   });
 }
 

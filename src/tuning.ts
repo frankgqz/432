@@ -133,3 +133,130 @@ export function tuningLabel(t: Tuning | null | undefined): string {
   if (Math.abs(t.cents) <= 4) return "440";
   return (t.cents > 0 ? "+" : "") + t.cents + "c";
 }
+
+// ---------- key + tempo (Frank 2026-12-22: "the original key signature and
+// the original bpm?") - same spirit as the tuning vote: pure math, no deps,
+// stamped at first play. the key comes from a chroma vote against the
+// Krumhansl-Schmuckler profiles; the tempo from onset-envelope autocorrelation
+// with a 120bpm preference (real tracks often live at the half/double).
+
+const KS_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const KS_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const KEY_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+function pearson(chroma: Float64Array, prof: number[], tonic: number): number {
+  let sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < 12; i++) {
+    const x = chroma[i];
+    const y = prof[(i - tonic + 12) % 12]; // the profile's tonic on this pitch class
+    sx += x; sy += y; sxy += x * y; sxx += x * x; syy += y * y;
+  }
+  const num = 12 * sxy - sx * sy;
+  const den = Math.sqrt((12 * sxx - sx * sx) * (12 * syy - sy * sy));
+  return den > 0 ? num / den : 0;
+}
+
+export function analyzeKey(samples: Float32Array, sampleRate: number, maxFrames = 160): string {
+  const size = 4096;
+  const frames = Math.min(maxFrames, Math.floor(samples.length / size));
+  if (frames < 4) return "";
+  const hop = frames > 1 ? Math.floor((samples.length - size) / (frames - 1)) : 0;
+  const chroma = new Float64Array(12);
+  for (let i = 0; i < frames; i++) {
+    const start = i * hop;
+    const re = new Float64Array(size);
+    const im = new Float64Array(size);
+    for (let s = 0; s < size; s++) {
+      const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * s) / (size - 1));
+      re[s] = samples[start + s] * hann;
+    }
+    fft(re, im);
+    const half = size >> 1;
+    for (let b = 1; b < half; b++) {
+      const f = (b * sampleRate) / size;
+      if (f < 55 || f > 2000) continue;
+      const m = Math.hypot(re[b], im[b]);
+      const pc = ((Math.round(69 + 12 * Math.log2(f / 440)) % 12) + 12) % 12;
+      chroma[pc] += m * m;
+    }
+  }
+  let bestKey = "", bestScore = -2;
+  for (let tonic = 0; tonic < 12; tonic++) {
+    for (const prof of [KS_MAJOR, KS_MINOR]) {
+      const score = pearson(chroma, prof, tonic);
+      if (score > bestScore) { bestScore = score; bestKey = KEY_NAMES[tonic] + (prof === KS_MINOR ? "m" : ""); }
+    }
+  }
+  return bestScore > 0.3 ? bestKey : "";
+}
+
+export function analyzeTempo(samples: Float32Array, sampleRate: number): number {
+  // onset strength = spectral flux: a steady tone keeps its bin magnitudes
+  // (zero flux), only real attacks move them. a naive energy envelope gives
+  // sustained tones fake periodicity - the synth test caught exactly that.
+  const size = 1024, hop = 512;
+  const n = Math.floor((samples.length - size) / hop);
+  if (n < 200) return 0;
+  const half = size >> 1;
+  const flux = new Float64Array(n);
+  const prev = new Float64Array(half);
+  for (let i = 0; i < n; i++) {
+    const re = new Float64Array(size);
+    const im = new Float64Array(size);
+    const start = i * hop;
+    for (let s = 0; s < size; s++) {
+      const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * s) / (size - 1));
+      re[s] = samples[start + s] * hann;
+    }
+    fft(re, im);
+    let f = 0;
+    for (let b = 1; b < half; b++) {
+      const m = Math.hypot(re[b], im[b]);
+      const d = m - prev[b];
+      if (d > 0) f += d;
+      prev[b] = m;
+    }
+    flux[i] = f;
+  }
+  // high-pass the flux (1s moving average): slow swells otherwise bias the
+  // beat correlation toward whatever lag their shape happens to favor
+  const win = Math.max(2, Math.round(sampleRate / hop));
+  const hp = new Float64Array(n);
+  let run = 0;
+  for (let i = 0; i < n; i++) {
+    run += flux[i];
+    if (i >= win) run -= flux[i - win];
+    hp[i] = flux[i] - run / Math.min(i + 1, win);
+  }
+  const rate = sampleRate / hop;                    // envelope samples per second
+  const minLag = Math.max(2, Math.floor(rate * 60 / 180));
+  const maxLag = Math.ceil(rate * 60 / 60);
+  let bestBpm = 0, bestScore = -1;
+  for (let lag = minLag; lag <= maxLag && lag < n / 2; lag++) {
+    let sum = 0;
+    for (let i = 0; i + lag < n; i++) sum += hp[i] * hp[i + lag];
+    sum /= (n - lag);
+    const bpm = (60 * rate) / lag;
+    const pref = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.7, 2)); // the 120 feel
+    const score = sum * pref;
+    if (score > bestScore) { bestScore = score; bestBpm = bpm; }
+  }
+  return bestBpm ? Math.round(bestBpm) : 0;
+}
+
+function monoOf(buffer: AudioBuffer): Float32Array {
+  const ch0 = buffer.getChannelData(0);
+  const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
+  const mono = new Float32Array(ch0.length);
+  if (ch1) for (let i = 0; i < ch0.length; i++) mono[i] = (ch0[i] + ch1[i]) * 0.5;
+  else mono.set(ch0);
+  return mono;
+}
+
+export function analyzeKeyFromBuffer(buffer: AudioBuffer): string {
+  return analyzeKey(monoOf(buffer), buffer.sampleRate);
+}
+
+export function analyzeTempoFromBuffer(buffer: AudioBuffer): number {
+  return analyzeTempo(monoOf(buffer), buffer.sampleRate);
+}

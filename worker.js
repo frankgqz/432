@@ -17,6 +17,10 @@ function authorized(req, env) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === "/library" || url.pathname === "/library/") {
+      // the library IS the site now (Frank 2026-12-21): one page at /
+      return Response.redirect(new URL("/", url.origin), 301);
+    }
     if (url.pathname.startsWith("/audio/")) {
       // the player's door to the shelf: the browser only carries the library
       // token (the same one it already has for /api/library); the shelf's own

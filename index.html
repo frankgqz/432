@@ -6,9 +6,13 @@
     <meta name="theme-color" content="#0b0b0e" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>432</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/library-page.css" />
   </head>
   <body>
-    <div id="app">
+    <div id="lib">
+      <!-- the player (the top of the page) -->
+      <div id="app">
       <button id="t432" class="hero" aria-pressed="true">432</button>
 
       <div id="now">
@@ -36,17 +40,59 @@
         <button id="next" class="tbtn" aria-label="next">&#9197;</button>
       </div>
 
-      <div class="libhead">
-        <span class="micro">LIBRARY</span>
-        <span class="micro" style="opacity:.6">hold a track to remove</span>
-        <button id="sync" class="mini">↓ shelf</button>
-        <a class="mini" href="/library">manage</a>
-        <button id="import" class="mini">+ import</button>
-        <input id="fileInput" type="file" accept="audio/*" multiple hidden />
       </div>
-      <div id="syncStatus" class="micro" style="opacity:.6"></div>
-      <ul id="list"></ul>
+
+      <!-- the library -->
+      <header id="top">
+        <div class="row">
+          <h1>library</h1>
+          <span id="counts"></span>
+          <span id="status"></span>
+        </div>
+        <div class="row">
+          <input id="q" placeholder="search name, tag, url…" />
+          <button class="chip on" data-mode="all">all</button>
+          <button class="chip" data-mode="importing">load</button>
+          <button class="chip" data-mode="skipped">rest</button>
+        </div>
+        <div id="unlockbar" class="row" hidden>
+          <input id="token" type="password" placeholder="library token" />
+          <button id="unlock">unlock</button>
+          <span class="hint">the key that lets this page read and write the library</span>
+        </div>
+      </header>
+
+      <section id="vocabsec">
+        <div class="cap">the tags — tap once = include (+), tap again = exclude (−), third = off</div>
+        <div id="chips"></div>
+        <div class="row">
+          <input id="newtag" placeholder="+ new tag" />
+          <button id="addtag">add</button>
+        </div>
+      </section>
+
+      <section id="addsec">
+        <div class="cap">add a song</div>
+        <div class="row">
+          <input id="addurl" placeholder="youtube url (the version to download)" />
+          <input id="addname" placeholder="name" />
+          <input id="addtags" placeholder="tags, comma separated" list="taglist" />
+          <button id="addbtn">add</button>
+        </div>
+      </section>
+
+      <div class="listhead">
+        <span>#</span><span>art</span><span>load</span><span>song</span><span>link · status</span>
+      </div>
+      <div id="rows"></div>
+      <datalist id="taglist"></datalist>
+
+      <div id="playbar">
+        <span id="playcount"></span>
+        <button id="shelfsync">↓ shelf</button>
+        <button id="sendplayer">play the playlist</button>
+      </div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/library-page.ts"></script>
   </body>
 </html>

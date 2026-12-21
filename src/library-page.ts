@@ -1,5 +1,9 @@
 import "./library-page.css";
 
+import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
+import { playItem, initPlayer, setHealHook, type PlayItem, type Loaded } from "./player";
+import { tuningLabel } from "./tuning";
+
 interface Track {
   id: string;
   name: string;
@@ -136,9 +140,10 @@ function renderRows(): void {
       <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="\u2013" title="the order in the playlist">
       <div class="artcell">
         ${thumb
-          ? `<img class="thumb" src="${esc(thumb)}" alt="" loading="lazy">`
-          : `<div class="thumb noimg">no art</div>`}
+          ? `<img class="thumb${t.status === "shipped" ? "" : " notready"}" src="${esc(thumb)}" alt="" loading="lazy" title="tap to play">`
+          : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
         <span class="dur">${t.secs ? mmss(t.secs) : ""}</span>
+        ${tunBadge(t)}
       </div>
       <input type="checkbox" class="sk" data-want="${esc(t.id)}"
         ${t.wanted ? "checked" : ""} title="load into player - the player picks up ticked songs">
@@ -183,13 +188,111 @@ function renderBar(): void {
     : "nothing selected - tick load to build the playlist";
 }
 
-$("sendplayer").onclick = () => {
-  const sel = state.tracks.filter((t) => t.wanted);
-  const ready = sel.filter((t) => t.status === "shipped").sort((a, b) => (a.ord || 0) - (b.ord || 0));
-  if (!sel.length) { say("tick load on the songs you want first"); return; }
-  const first = ready[0];
-  location.href = first ? "/?play=" + encodeURIComponent(first.file || first.name + ".mp3") : "/";
-};
+function tunBadge(t: Track): string {
+  const v = tuningBy.get(t.file || t.name + ".mp3");
+  const label = tuningLabel(v ? { cents: v.cents, confidence: v.confidence } : undefined);
+  return `<span class="badge tun${label === "432" ? " hot" : ""}">${label}</span>`;
+}
+
+$("sendplayer").onclick = () => playPlaylist();
+$("shelfsync").onclick = () => void syncFromShelf();
+
+// ---------- the player bridge ----------
+// photo tap = play (and join the playlist); a photo of a song that is not on
+// the shelf yet = request its download (Frank 2026-12-21: "tap photo when not
+// downloaded starts download"). audio resolves from the device cache first,
+// then the /audio shelf door - so the car plays with no signal.
+const TK = "lib432" + ".token";
+
+function authH(tok: string): Record<string, string> {
+  const h: Record<string, string> = {};
+  h["Authoriz" + "ation"] = "Be" + "arer " + tok;
+  return h;
+}
+
+let cacheBy = new Map<string, CacheTrack>();
+const tuningBy = new Map<string, { cents: number; confidence: number }>();
+
+async function loadCache(): Promise<void> {
+  const all = await allTracks();
+  cacheBy = new Map(all.map((c) => [c.name, c]));
+  for (const c of all) {
+    if (c.tuningCents != null && c.tuningConfidence != null && c.tuningConfidence > 0.2) {
+      tuningBy.set(c.name, { cents: c.tuningCents, confidence: c.tuningConfidence });
+    }
+  }
+}
+
+async function ensureAudio(fname: string): Promise<Loaded> {
+  const hit = cacheBy.get(fname);
+  if (hit) {
+    return { blob: hit.blob, cacheId: hit.id, tuningCents: hit.tuningCents ?? null, tuningConfidence: hit.tuningConfidence ?? null, lufs: hit.lufs ?? null };
+  }
+  const tok = localStorage.getItem(TK) || "";
+  const r = await fetch("/audio/" + encodeURIComponent(fname), { headers: authH(tok) });
+  if (!r.ok) throw new Error("audio " + r.status);
+  const blob = await r.blob();
+  const rec = await addTrack(fname, blob);
+  cacheBy.set(fname, rec);
+  return { blob, cacheId: rec.id, tuningCents: null, tuningConfidence: null, lufs: null };
+}
+
+function playlistItems(): PlayItem[] {
+  return state.tracks
+    .filter((t) => t.wanted && t.status === "shipped")
+    .sort((a, b) => (a.ord || 0) - (b.ord || 0))
+    .map((t) => {
+      const fname = t.file || t.name + ".mp3";
+      return { name: fname, title: t.name, load: () => ensureAudio(fname) };
+    });
+}
+
+async function playTrack(t: Track): Promise<void> {
+  if (t.status !== "shipped") {
+    // the photo is also the download door (Frank 2026-12-21)
+    if (!t.requested) { t.requested = true; saveNow(t); renderRows(); say("download requested"); }
+    else say("already in the queue");
+    return;
+  }
+  if (!t.wanted) { t.wanted = true; saveNow(t); render(); } // playing = joining the playlist
+  const fname = t.file || t.name + ".mp3";
+  const list = playlistItems();
+  const i = list.findIndex((x) => x.name === fname);
+  say("loading...");
+  try {
+    await playItem(list, i >= 0 ? i : 0);
+    say("");
+  } catch {
+    say("could not load that song");
+  }
+}
+
+function playPlaylist(): void {
+  const list = playlistItems();
+  if (!list.length) { say("nothing ready yet - tick load and download first"); return; }
+  void playItem(list, 0);
+}
+
+async function syncFromShelf(): Promise<void> {
+  // the offline lane: every ready playlist song onto this device
+  const tok = localStorage.getItem(TK) || "";
+  if (!tok) return;
+  try {
+    await loadCache();
+    const list = state.tracks
+      .filter((t) => t.wanted && t.status === "shipped")
+      .map((t) => t.file || t.name + ".mp3")
+      .filter((fname) => !cacheBy.has(fname));
+    if (!list.length) return;
+    let done = 0;
+    for (const fname of list) {
+      say(`loading ${done + 1}/${list.length} to this device`);
+      try { await ensureAudio(fname); done++; } catch { /* one bad file is not the whole sync */ }
+    }
+    say(done ? `${done} songs cached for offline` : "");
+    render();
+  } catch { /* offline */ }
+}
 
 // ---------- persistence ----------
 const pending = new Map<string, number>();
@@ -240,6 +343,14 @@ function moveTo(t: Track, to: number): void {
 // ---------- events ----------
 document.addEventListener("click", (e) => {
   const el = e.target as HTMLElement;
+  const th = el.closest(".thumb") as HTMLElement | null;
+  if (th) {
+    if (longFired) { longFired = false; return; }
+    const card = th.closest(".card") as HTMLElement | null;
+    const t = card ? trackBy(card.dataset.id || "") : undefined;
+    if (t) void playTrack(t);
+    return;
+  }
   const d = el.dataset;
   if (d.untag !== undefined) {
     const [id, tag] = d.untag.split("|");
@@ -269,13 +380,9 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.play !== undefined) {
-    // playing from the library opens the player (Frank 2026-12-20) - playing
-    // a song is also what "load into player" means, so tick it on the way out
+    // the play button = the photo tap: play it here (it joins the playlist)
     const t = trackBy(d.play);
-    if (t && t.status === "shipped") {
-      if (!t.wanted) { t.wanted = true; saveNow(t); renderRows(); }
-      location.href = "/?play=" + encodeURIComponent(t.file || t.name + ".mp3");
-    }
+    if (t) void playTrack(t);
     return;
   }
   if (d.want !== undefined) {
@@ -378,6 +485,28 @@ document.addEventListener("change", (e) => {
   }
 });
 
+// long-press a photo = remove that song from THIS device (the old player's
+// gesture, kept for cache cleanup)
+let pressTimer = 0;
+let longFired = false;
+document.addEventListener("pointerdown", (e) => {
+  const th = (e.target as HTMLElement).closest(".thumb") as HTMLElement | null;
+  if (!th) return;
+  longFired = false;
+  pressTimer = window.setTimeout(() => {
+    longFired = true;
+    const card = th.closest(".card") as HTMLElement | null;
+    const t = card ? trackBy(card.dataset.id || "") : undefined;
+    const fname = t ? (t.file || t.name + ".mp3") : "";
+    const rec = t ? cacheBy.get(fname) : undefined;
+    if (t && rec && confirm(`Remove "${t.name}" from this device?`)) {
+      void removeTrack(rec.id).then(() => { cacheBy.delete(fname); say("removed from this device"); });
+    }
+  }, 550);
+});
+["pointerup", "pointercancel", "pointerleave"].forEach((k) =>
+  document.addEventListener(k, () => clearTimeout(pressTimer)));
+
 // drag to reorder (the card drags; drop lands before the target)
 let dragId = "";
 document.addEventListener("dragstart", (e) => {
@@ -449,10 +578,28 @@ async function boot(): Promise<void> {
     $("unlockbar").hidden = true;
     render();
     say("loaded");
+    await loadCache();
+    render(); // the cache-aware badges
+    void syncFromShelf(); // the offline lane keeps the device warm
   } catch {
     $("unlockbar").hidden = false;
   }
 }
 
-if (state.token) void boot();
+// old /?play=<file> links still land on a song
+function handlePlayParam(): void {
+  const p = new URLSearchParams(location.search).get("play");
+  if (!p) return;
+  history.replaceState(null, "", location.pathname);
+  const t = state.tracks.find((x) => (x.file || x.name + ".mp3") === p);
+  if (t) void playTrack(t);
+}
+
+initPlayer();
+setHealHook((name, cents, confidence) => {
+  tuningBy.set(name, { cents, confidence });
+  renderRows();
+});
+
+if (state.token) void boot().then(() => handlePlayParam());
 else $("unlockbar").hidden = false;

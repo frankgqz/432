@@ -1,0 +1,142 @@
+// the player block (the top of the page): the engine, the transport, and the
+// walk through the playlist. it plays whatever the page hands it - each item
+// resolves its own audio (device cache first, the /audio shelf door second).
+// the old main.ts's list lived here; the rows below are the list now.
+import { Engine } from "./audio";
+import { analyzeTuningFromBuffer } from "./tuning";
+import { analyzeLufsFromBuffer } from "./loudness";
+import { updateTuning, updateLufs } from "./library";
+
+export interface Loaded {
+  blob: Blob;
+  cacheId: string | null;
+  tuningCents?: number | null;
+  tuningConfidence?: number | null;
+  lufs?: number | null;
+}
+
+export interface PlayItem {
+  name: string;   // the walk key = the shelf file name
+  title: string;  // what the block shows
+  load: () => Promise<Loaded>;
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const engine = new Engine();
+
+let items: PlayItem[] = [];
+let index = -1;
+let healHook: ((name: string, cents: number, confidence: number) => void) | null = null;
+
+// the rows paint badges from the tuning votes; this is how the heal lane
+// tells them a vote landed (Frank 2026-11-21: "?" badges read as missing)
+export function setHealHook(fn: (name: string, cents: number, confidence: number) => void): void {
+  healHook = fn;
+}
+
+export function currentName(): string | null {
+  return index >= 0 && index < items.length ? items[index].name : null;
+}
+
+async function start(i: number): Promise<void> {
+  index = i;
+  const it = items[i];
+  const got = await it.load();
+  await engine.load(got.blob);
+  engine.setTrackCents(got.tuningCents ?? null);
+  engine.setTrackLufs(got.lufs ?? null);
+  // the same self-heal lane the player has always had: first play stamps
+  // the tuning verdict + loudness into the cache entry
+  if (got.cacheId && (got.tuningConfidence == null || got.tuningConfidence <= 0.20)) {
+    try {
+      const tun = analyzeTuningFromBuffer(engine.bufferForAnalysis());
+      engine.setTrackCents(tun.cents);
+      void updateTuning(got.cacheId, tun);
+      healHook?.(it.name, tun.cents, tun.confidence);
+    } catch { /* keep the ? */ }
+  }
+  if (got.cacheId && got.lufs == null) {
+    try {
+      const lufs = analyzeLufsFromBuffer(engine.bufferForAnalysis());
+      engine.setTrackLufs(lufs);
+      void updateLufs(got.cacheId, lufs);
+    } catch { /* raw loudness */ }
+  }
+  $("title").textContent = it.title;
+  setMedia();
+}
+
+export async function playItem(list: PlayItem[], i: number, viaSwap = true): Promise<void> {
+  items = list;
+  if (i < 0 || i >= items.length) return;
+  const go = async () => { await start(i); };
+  if (viaSwap && engine.playing) await engine.swap(go);
+  else { await go(); engine.play(); }
+  updatePlayBtn();
+}
+
+function updatePlayBtn(): void {
+  $("play").innerHTML = engine.playing ? "❙❙" : "▶";
+}
+
+function next(): void { if (items.length) void playItem(items, (index + 1) % items.length); }
+function prev(): void {
+  if (engine.position > 3) { engine.seek(0); return; }
+  if (items.length) void playItem(items, (index - 1 + items.length) % items.length);
+}
+engine.onEnded = next;
+
+function fmtKey(): string { return engine.keySemis > 0 ? "+" + engine.keySemis : String(engine.keySemis); }
+function fmtBpm(): string { return Math.round(engine.tempo * 100) + "%"; }
+
+function setMedia(): void {
+  if (!("mediaSession" in navigator) || index < 0) return;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: items[index].title, artist: "432" });
+  navigator.mediaSession.setActionHandler("play", () => { engine.play(); updatePlayBtn(); });
+  navigator.mediaSession.setActionHandler("pause", () => { engine.pause(); updatePlayBtn(); });
+  navigator.mediaSession.setActionHandler("previoustrack", prev);
+  navigator.mediaSession.setActionHandler("nexttrack", next);
+}
+
+function fmtTime(s: number): string {
+  if (!isFinite(s) || s < 0) s = 0;
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return m + ":" + String(sec).padStart(2, "0");
+}
+
+export function initPlayer(): void {
+  $("t432").onclick = () => {
+    const on = $("t432").getAttribute("aria-pressed") !== "true";
+    $("t432").setAttribute("aria-pressed", String(on));
+    engine.set432(on);
+  };
+  $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); };
+  $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); };
+  $("bpmUp").onclick = () => { engine.setTempo(engine.tempo + 0.05); $("bpmVal").textContent = fmtBpm(); };
+  $("bpmDown").onclick = () => { engine.setTempo(engine.tempo - 0.05); $("bpmVal").textContent = fmtBpm(); };
+  $("play").onclick = () => {
+    if (index < 0 && items.length) { void playItem(items, 0); return; }
+    if (engine.playing) { engine.pause(); } else { engine.play(); }
+    updatePlayBtn();
+  };
+  $("next").onclick = next;
+  $("prev").onclick = prev;
+
+  const fill = $("fill") as HTMLDivElement;
+  const tick = () => {
+    const d = engine.duration;
+    const pos = engine.position;
+    fill.style.width = d ? (pos / d) * 100 + "%" : "0%";
+    $("elapsed").textContent = fmtTime(pos);
+    $("left").textContent = "\u2212" + (d ? fmtTime(d - pos) : "0:00");
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  $("bar").onclick = (e) => {
+    const d = engine.duration;
+    if (!d) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    engine.seek(((e.clientX - rect.left) / rect.width) * d);
+  };
+}

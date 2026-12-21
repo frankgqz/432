@@ -5,8 +5,8 @@ export default defineConfig({
   build: {
     target: "es2022",
     rollupOptions: {
-      // two pages: the player (index) and the library surface (/library)
-      input: { main: "index.html", library: "library.html" },
+      // one page now: the player block + the library together at /
+      input: { main: "index.html" },
     },
   },
 });

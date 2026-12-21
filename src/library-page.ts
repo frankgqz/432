@@ -330,7 +330,56 @@ function saveNow(t: Track): void {
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => say("saved"))
     .catch(() => say("save failed"));
+  if (t.requested && t.status !== "shipped") startPolling();
 }
+
+// ---------- the live progress lane (Frank 2026-12-22) ----------
+// adaptive polling: every 3s while a job is in flight on the server,
+// nothing at all when it isn't. the job stamps its progress into the
+// rows themselves, so the UI just re-reads them - no push machinery.
+let pollTimer = 0;
+let expectUntil = 0; // covers the click -> first-stamp gap
+
+function inFlight(): boolean {
+  return Date.now() < expectUntil || state.tracks.some((t) =>
+    t.progress === "downloading" || t.progress === "converting" || t.progress === "uploading");
+}
+
+async function pollTick(): Promise<void> {
+  if (!inFlight()) { pollTimer = 0; return; }
+  try {
+    const data = await api("/api/library");
+    const byId = new Map(state.tracks.map((t) => [t.id, t]));
+    for (const fresh of (data.tracks || []) as Track[]) {
+      const old = byId.get(fresh.id);
+      if (old) {
+        // progress fields only - never clobber a row he's editing
+        old.progress = fresh.progress;
+        old.status = fresh.status;
+        old.file = fresh.file;
+        old.secs = fresh.secs;
+        old.bytes = fresh.bytes;
+        old.requested = fresh.requested;
+      } else {
+        state.tracks.push(fresh);
+      }
+    }
+    render();
+  } catch { /* offline for a moment - the next tick retries */ }
+  pollTimer = window.setTimeout(pollTick, 3000);
+}
+
+function startPolling(): void {
+  expectUntil = Date.now() + 30000;
+  if (!pollTimer) pollTimer = window.setTimeout(pollTick, 3000);
+}
+
+// coming back to the tab: catch up at once if anything is in flight
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && inFlight() && !pollTimer) {
+    pollTimer = window.setTimeout(pollTick, 0);
+  }
+});
 
 function trackBy(id: string): Track | undefined {
   return state.tracks.find((t) => t.id === id);

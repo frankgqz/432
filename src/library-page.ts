@@ -112,7 +112,13 @@ function visible(t: Track): boolean {
 function renderChips(): void {
   const counts = new Map<string, number>();
   for (const t of state.tracks) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
-  $("chips").innerHTML = state.vocab.map((tag) => {
+  // the list filters live WITH the tag bubbles - they are all filters
+  // (Frank 2026-12-22: "bubbles, that go along with all the other bubbles")
+  const modes: Array<[string, string]> = [["all", "all"], ["importing", "playlist"], ["skipped", "non-playlist"]];
+  const modeHtml = modes.map(([m, label]) =>
+    `<button class="chip${state.mode === m ? " on" : ""}" data-mode="${m}" title="filter the list">${label}</button>`,
+  ).join("");
+  $("chips").innerHTML = modeHtml + state.vocab.map((tag) => {
     const st = state.filterTags.get(tag);
     const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
     const mark = st === 1 ? "+" : st === -1 ? "\u2212" : "";

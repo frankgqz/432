@@ -58,7 +58,7 @@ async function who(req, env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname === "/library" || url.pathname === "/library/") {
       // the library IS the site now (Frank 2026-12-21): one page at /
@@ -154,6 +154,7 @@ export default {
         const tick = db.prepare(
           "INSERT INTO playlist (user, id, wanted) VALUES (?1, ?2, ?3) ON CONFLICT(user, id) DO UPDATE SET wanted=?3",
         );
+        const kicked = [];
         for (const t of rows) {
           const id = String(t.id || crypto.randomUUID());
           if (t.wanted !== undefined) await tick.bind(me.email, id, t.wanted ? 1 : 0).run();
@@ -176,8 +177,26 @@ export default {
             Number(t.bytes) || 0,
             String(t.progress ?? ""),
           ).run();
+          // the download door: a fresh request (progress empty) goes straight
+          // to the shelf's import job - no waiting for any tick (Frank
+          // 2026-12-22: "when I click download, it directly downloads")
+          if (t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url)) {
+            kicked.push({ ...t, id });
+          }
         }
-        return json({ saved: rows.length });
+        if (kicked.length) {
+          ctx.waitUntil(Promise.all(kicked.map((t) =>
+            fetch("https://audio.gqz.app/fetch", {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + (env.SHELF_TOKEN || ""),
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ track: t, token: env.LIBRARY_TOKEN || "" }),
+            }).catch(() => {}),
+          )));
+        }
+        return json({ saved: rows.length, kicked: kicked.length });
       }
 
       if (url.pathname === "/api/library/item" && req.method === "DELETE") {

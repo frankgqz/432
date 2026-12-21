@@ -18,6 +18,9 @@ import hmac
 import json
 import mimetypes
 import os
+import re
+import subprocess
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -59,6 +62,36 @@ class Shelf(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        """the import door: one requested row -> the job -> the shelf."""
+        if not self._authorized():
+            return self._deny()
+        if urlparse(self.path).path != "/fetch":
+            return self._send(404, b"not found")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self._send(400, b"bad json")
+        t = payload.get("track") or {}
+        link = str(t.get("link") or "")
+        # the door is narrow: youtube links only (this is an import door,
+        # never a generic fetch proxy)
+        ok = bool(re.match(r"^https?://(www\.)?(youtube\.com/watch\?v=|youtu\.be/)", link)) \
+            or bool(re.match(r"^[A-Za-z0-9_-]{11}$", link))
+        if not (t.get("name") and link and ok):
+            return self._send(400, b"bad track")
+        # run detached: the job reports its own progress to the library api
+        log = open("/app/job.log", "a")
+        p = subprocess.Popen([sys.executable, "/app/job.py"],
+                             stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+                             start_new_session=True)
+        p.stdin.write(json.dumps(payload).encode())
+        p.stdin.close()
+        log.close()
+        body = json.dumps({"status": "started", "name": t["name"]}).encode()
+        return self._send(202, body, "application/json")
 
     def do_GET(self):
         if not self._authorized():

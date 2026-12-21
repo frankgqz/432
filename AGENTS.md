@@ -88,10 +88,29 @@
  form; names = the official youtube titles; durations measured at
  import (the lane) and healed when a link swaps.
 
+## The import pipeline (server-side — Frank's call 2026-12-22)
+- "B": the download runs on `main`, never on Frank's PC ("the songs
+  downloaded shouldn't be related to my computer"). Click download →
+  the worker sees `requested=1` + empty progress → POSTs the row to the
+  shelf's `/fetch` (bearer = SHELF_TOKEN, youtube links only) → the
+  container's `/app/job.py` does yt-dlp → loudnorm(-20) → `/shelf/<safe
+  name>.mp3` → stamps the row shipped (library token rides the trigger
+  body). No ticks, no queues waiting: click = start (measured ~20s).
+- The container (`432` on `main`) = `server/` image: ffmpeg + yt-dlp +
+  deno (the youtube challenge solver) baked in; shelf mount is
+  read-write; youtube cookies at `/home/ubuntu/432-secrets/cookies.txt`
+  (mounted read-only at `/app/secrets/` — yt-dlp gets a writable COPY).
+- The PC lane (`atelier/_loops/library/lane.py`) = the 3h fallback now:
+  it retries rows the server left `requested` (retry-after.json = the 1h
+  failure backoff). Same chain, same file naming (`safe()`), so the two
+  never disagree.
+- Scars: python-urllib needs a browser User-Agent (CF bot rule 1010) on
+  BOTH the api and the report-back; piece-assembled auth must be
+  checked for length ("Be"+"earer " = 56 ≠ 55 = the silent 401).
+
 ## Open threads
-→ The remote loader: the player fetches ticked+shipped rows from the
- shelf on `main` -> decodeAudioData. Blocked on the door pick:
- caddy + audio.gqz.app (needs one DNS record) vs tailnet.
+→ The remote loader is LIVE: worker `/audio/<file>` → `audio.gqz.app`
+(tunnel `33e0ac16`) → the shelf. Remaining: PWA icons.
 → PWA icons (the manifest's icons array is empty = install prompt is weak).
 → The YouTube playlist tab (rate-trick only).
 → Service worker (offline shell).

@@ -8,10 +8,53 @@ const json = (data, status = 200) =>
     headers: { "content-type": "application/json" },
   });
 
-function authorized(req, env) {
-  const want = `Bearer ${env.LIBRARY_TOKEN || ""}`;
-  if (!env.LIBRARY_TOKEN) return false;
-  return (req.headers.get("Authorization") || "") === want;
+// identity: humans arrive through Cloudflare Access (Google login) carrying
+// a signed JWT + their email; the lane arrives with the library bearer token
+// (= admin). users each keep their own playlist (the ticks) and get 1GB of
+// song storage; the admin is unlimited and sees everything.
+function b64urlJson(s) {
+  const b = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+  const bin = atob(b);
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+}
+
+let jwksCache = { at: 0, keys: [] };
+
+async function accessUser(req, env) {
+  const jwt = req.headers.get("Cf-Access-Jwt-Assertion") || "";
+  const email = (req.headers.get("Cf-Access-Authenticated-User-Email") || "").toLowerCase();
+  if (!jwt || !email || !env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
+  const parts = jwt.split(".");
+  if (parts.length !== 3) return null;
+  let head, payload;
+  try { head = b64urlJson(parts[0]); payload = b64urlJson(parts[1]); } catch { return null; }
+  if (payload.aud !== env.ACCESS_AUD) return null;
+  if (payload.exp && payload.exp * 1000 < Date.now()) return null;
+  if (payload.iss && !String(payload.iss).includes(env.ACCESS_TEAM)) return null;
+  if (payload.email && payload.email.toLowerCase() !== email) return null;
+  if (Date.now() - jwksCache.at > 600000) {
+    try {
+      const r = await fetch("https://" + env.ACCESS_TEAM + ".cloudflareaccess.com/cdn-cgi/access/certs");
+      jwksCache = { at: Date.now(), keys: ((await r.json()).keys || []) };
+    } catch { return null; }
+  }
+  const jwk = jwksCache.keys.find((k) => k.kid === head.kid) || jwksCache.keys[0];
+  if (!jwk) return null;
+  try {
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const sig = Uint8Array.from(atob(parts[2].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, new TextEncoder().encode(parts[0] + "." + parts[1]));
+    return ok ? email : null;
+  } catch { return null; }
+}
+
+async function who(req, env) {
+  const admin = (env.ADMIN_EMAIL || "frankgqz@gmail.com").toLowerCase();
+  const auth = req.headers.get("authorization") || "";
+  if (env.LIBRARY_TOKEN && auth.slice(7) === env.LIBRARY_TOKEN) return { email: admin, admin: true };
+  const email = await accessUser(req, env);
+  if (email) return { email, admin: email === admin };
+  return null;
 }
 
 export default {
@@ -25,7 +68,7 @@ export default {
       // the player's door to the shelf: the browser only carries the library
       // token (the same one it already has for /api/library); the shelf's own
       // key never leaves this worker. whole files, decodeAudioData downstream.
-      if (!authorized(req, env)) return json({ error: "unauthorized" }, 401);
+      if (!(await who(req, env))) return json({ error: "unauthorized" }, 401);
       const name = decodeURIComponent(url.pathname.slice("/audio/".length));
       if (!/^[^/\\]+\.(mp3|flac|wav|m4a|ogg|opus|aac)$/i.test(name)) {
         return json({ error: "bad name" }, 400);
@@ -46,18 +89,24 @@ export default {
     if (!url.pathname.startsWith("/api/")) {
       return env.ASSETS.fetch(req); // static assets (also safe with run_worker_first)
     }
-    if (!authorized(req, env)) return json({ error: "unauthorized" }, 401);
+    const me = await who(req, env);
+    if (!me) return json({ error: "unauthorized" }, 401);
 
     const db = env.DB;
     try {
       // ---------- the library ----------
       if (url.pathname === "/api/library" && req.method === "GET") {
         const tracks = await db.prepare(
-          "SELECT id, name, tags, imported_url, orig_url, orig_title, wanted, requested, status, ord, secs, file FROM tracks ORDER BY ord, added_at, name",
-        ).all();
+          "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress FROM tracks " +
+            (me.admin ? "" : "WHERE owner = '' OR owner = ?1 ") + "ORDER BY ord, added_at, name",
+        ).bind(...(me.admin ? [] : [me.email])).all();
         const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();
         const purges = await db.prepare("SELECT name FROM purges").all();
+        const pl = await db.prepare("SELECT id, wanted FROM playlist WHERE user = ?1").bind(me.email).all();
+        const want = new Map(pl.results.map((r) => [r.id, !!r.wanted]));
         return json({
+          me: me.email,
+          admin: me.admin,
           tracks: tracks.results.map((r) => ({
             id: r.id,
             name: r.name,
@@ -66,41 +115,66 @@ export default {
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
             origTitle: r.orig_title || "",
-            wanted: !!r.wanted,
+            wanted: want.get(r.id) || false,
             requested: !!r.requested,
             status: r.status,
             ord: r.ord || 0,
             secs: r.secs || 0,
             file: r.file || "",
+            owner: r.owner || "",
+            bytes: r.bytes || 0,
+            progress: r.progress || "",
           })),
           vocab: vocab.results.map((r) => r.tag),
           purges: purges.results.map((r) => r.name),
         });
       }
 
-      // upsert one row or a batch: {tracks:[...]} or {track:{...}}
+      // upsert one row or a batch: {tracks:[...]} or {track:{...}}. the ticks
+      // are per-user (the playlist table); row fields belong to the row's
+      // owner (or the admin). non-admin song storage is capped at 1GB.
       if (url.pathname === "/api/library" && req.method === "POST") {
         const body = await req.json();
         const rows = body.tracks || (body.track ? [body.track] : []);
         if (!rows.length) return json({ error: "no rows" }, 400);
+        if (!me.admin && body.track) {
+          // 1GB for non-admins: real bytes once shipped, ~20.5KB/s estimated before
+          const used = await db.prepare(
+            "SELECT COALESCE(SUM(bytes + CASE WHEN bytes = 0 THEN secs * 20500 ELSE 0 END), 0) AS b FROM tracks WHERE owner = ?1",
+          ).bind(me.email).first();
+          const est = (Number(body.track.secs) || 0) * 20500;
+          if ((used.b || 0) + est > 1073741824) return json({ error: "1GB storage limit reached" }, 403);
+        }
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, wanted, requested, status, ord, secs, file) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(id) DO UPDATE SET " +
-            "name=?2, tags=?3, orig_url=?4, orig_title=?5, wanted=?6, requested=?7, status=?8, ord=?9, secs=?10, file=?11",
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET " +
+            "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, status=?7, ord=?8, secs=?9, file=?10, " +
+            "owner=?11, bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, progress=?13",
+        );
+        const tick = db.prepare(
+          "INSERT INTO playlist (user, id, wanted) VALUES (?1, ?2, ?3) ON CONFLICT(user, id) DO UPDATE SET wanted=?3",
         );
         for (const t of rows) {
+          const id = String(t.id || crypto.randomUUID());
+          if (t.wanted !== undefined) await tick.bind(me.email, id, t.wanted ? 1 : 0).run();
+          if (!me.admin) {
+            const row = await db.prepare("SELECT owner FROM tracks WHERE id = ?1").bind(id).first();
+            if (row && row.owner !== me.email) continue; // others' rows: tick-only
+          }
           await stmt.bind(
-            String(t.id || crypto.randomUUID()),
+            id,
             String(t.name || ""),
             JSON.stringify(t.tags || []),
             String(t.link || t.origUrl || t.url || ""),
             String(t.origTitle || ""),
-            t.wanted !== false ? 1 : 0,
             t.requested ? 1 : 0,
             t.status === "shipped" ? "shipped" : "queued",
             Number(t.ord) || 0,
             Number(t.secs) || 0,
             String(t.file || ""),
+            String(t.owner ?? (me.admin ? "" : me.email)),
+            Number(t.bytes) || 0,
+            String(t.progress ?? ""),
           ).run();
         }
         return json({ saved: rows.length });
@@ -108,10 +182,27 @@ export default {
 
       if (url.pathname === "/api/library/item" && req.method === "DELETE") {
         const id = url.searchParams.get("id");
-        const row = await db.prepare("SELECT name FROM tracks WHERE id = ?1").bind(id).first();
-        if (row) await db.prepare("INSERT INTO purges (name) VALUES (?1) ON CONFLICT(name) DO NOTHING").bind(row.name).run();
+        const row = await db.prepare("SELECT name, owner FROM tracks WHERE id = ?1").bind(id).first();
+        if (!row) return json({ deleted: 0 });
+        if (!me.admin && row.owner !== me.email) return json({ error: "not your row" }, 403);
+        await db.prepare("INSERT INTO purges (name) VALUES (?1) ON CONFLICT(name) DO NOTHING").bind(row.name).run();
         await db.prepare("DELETE FROM tracks WHERE id = ?1").bind(id).run();
-        return json({ deleted: 1, purge: row ? row.name : "" });
+        await db.prepare("DELETE FROM playlist WHERE id = ?1").bind(id).run();
+        return json({ deleted: 1, purge: row.name });
+      }
+
+      // who am I (+ storage usage) - the page's login state
+      if (url.pathname === "/api/me" && req.method === "GET") {
+        const used = await db.prepare(
+          "SELECT COALESCE(SUM(bytes + CASE WHEN bytes = 0 THEN secs * 20500 ELSE 0 END), 0) AS b FROM tracks WHERE owner = ?1",
+        ).bind(me.email).first();
+        return json({
+          email: me.email,
+          admin: me.admin,
+          used: used.b || 0,
+          limit: me.admin ? 0 : 1073741824,
+          logout: env.ACCESS_TEAM ? "https://" + env.ACCESS_TEAM + ".cloudflareaccess.com/cdn-cgi/access/logout" : "",
+        });
       }
 
       // the lane clears a purge once the server file is gone

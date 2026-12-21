@@ -16,6 +16,9 @@ interface Track {
   requested: boolean; // the download button: the row is IN the queue only when this is true
   status: "queued" | "shipped";
   file?: string; // the name actually on the shelf (the lane's safe() mangles a few chars)
+  owner?: string; // whose song it is ("" = the shared catalog)
+  bytes?: number; // real size once shipped
+  progress?: string; // the lane's live step (downloading/converting/uploading)
 }
 
 type Tri = 1 | -1; // +1 include, -1 exclude
@@ -122,6 +125,10 @@ function renderChips(): void {
 }
 
 function badgeFor(t: Track): string {
+  // live progress straight from the lane (Frank 2026-12-21: "see the progress")
+  if (t.progress) {
+    return `<button class="badge qon" title="the lane is on it">${esc(t.progress)}</button>`;
+  }
   if (t.status === "shipped") {
     return `<button class="badge shipped" data-st="${esc(t.id)}" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
   }
@@ -578,6 +585,15 @@ async function boot(): Promise<void> {
     $("unlockbar").hidden = true;
     render();
     say("loaded");
+    void api("/api/me").then((m) => {
+      const who = $("who");
+      if (!who || !m || !m.email) return;
+      const mb = Math.round((m.used || 0) / 1048576);
+      const line = m.limit ? `${mb} MB of 1 GB` : `${mb} MB`;
+      who.innerHTML = (m.logout
+        ? `<a href="${esc(m.logout)}" title="log out">${esc(m.email)}</a>`
+        : esc(m.email)) + ` <span class="hint">${line}</span>`;
+    }).catch(() => { /* the token bar explains itself */ });
     await loadCache();
     render(); // the cache-aware badges
     void syncFromShelf(); // the offline lane keeps the device warm

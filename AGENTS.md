@@ -108,6 +108,31 @@
   BOTH the api and the report-back; piece-assembled auth must be
   checked for length ("Be"+"earer " = 56 ≠ 55 = the silent 401).
 
+## The cookie door (the incognito freeze — 2026-12-24)
+
+downloads need signed-in youtube cookies; the door is a FROZEN session:
+incognito window -> log into youtube -> same tab to `www.youtube.com/robots.txt`
+-> "Get cookies.txt LOCALLY" export -> CLOSE the incognito window forever.
+that session never reopens, so youtube never rotates it (the yt-dlp wiki's
+own recipe) — the export's expiry showed 2028-01-26. the file ships to
+`main:/home/ubuntu/432-secrets/cookies.txt` (ssh stdin) + the PC lane's
+`C:\Code\craft\432\cookies.txt`.
+
+walls that make the freeze necessary (probed 2026-12-24):
+- chrome locks its cookie db from every outside reader while it runs
+  (yt-dlp#7271 in the flesh — all five read variants denied)
+- chromium cookie values are `v20` app-bound encrypted (2024+) — dpapi +
+  aes-gcm handle v10/v11 only; v20 needs the browser's own elevation service
+- oauth is dead (yt-dlp changelog 2024.11.18: "use cookies instead"),
+  `--cookies-from-browser` is dead
+
+the trigger to re-do the freeze: a job fails with "cookies are no longer
+valid" (the badge stamps grey `failed`). re-kick rules: a BROWSER user-agent
+is mandatory (cf bot rule 1010 -> 403), and the kick only fires on
+`requested=1 && progress empty` (a `failed` row must be posted with
+progress cleared first). no daily schedule is needed — the freeze is the
+whole maintenance.
+
 ## Open threads
 → The remote loader is LIVE: worker `/audio/<file>` → `audio.gqz.app`
 (tunnel `33e0ac16`) → the shelf. Remaining: PWA icons.

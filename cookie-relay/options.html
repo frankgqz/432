@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>432 cookie relay</title>
+<style>
+ body { font: 13px system-ui; background: #0b0b0e; color: #ececf1; padding: 24px; }
+ input { width: 320px; padding: 6px 8px; }
+ button { padding: 6px 12px; }
+ #out { margin-top: 12px; color: #9fc0e0; }
+</style>
+<h1>432 cookie relay</h1>
+<p>paste the relay token (once) - the extension then exports this
+ profile's youtube.com cookies to the shelf every 30 minutes.</p>
+<input id="tok" type="text" placeholder="relay token">
+<button id="save">save</button>
+<button id="now">export now</button>
+<div id="out"></div>
+<script src="options.js"></script>

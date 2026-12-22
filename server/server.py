@@ -63,15 +63,69 @@ class Shelf(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_OPTIONS(self):
+        # the relay extension fetches cross-origin with a bearer header
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
+    def _cookies(self, body):
+        """the cookie relay door: a Netscape export from the extension
+        (the secondary-account profile) -> the live cookies file. its own
+        token: COOKIE_TOKEN (upload-only power)."""
+        ck = os.environ.get("COOKIE_TOKEN", "")
+        want = f"Bearer {ck}"
+        got = self.headers.get("Authorization", "")
+        if not ck or not hmac.compare_digest(got, want):
+            return self._deny()
+        try:
+            text = body.decode("utf-8")
+        except Exception:
+            return self._send(400, b"not utf-8")
+        rows = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+        names, domains = set(), set()
+        well = True
+        for ln in rows:
+            parts = ln.split("\t")
+            if len(parts) < 7:
+                well = False
+                break
+            domains.add(parts[0])
+            names.add(parts[5].lower())
+        key = {"sid", "hsid", "ssid", "login_info", "apisid"}
+        # the stealer scar: validate BEFORE touching anything - a bad
+        # upload must never clobber the last good file
+        if (not well or len(rows) < 8
+                or not any("youtube.com" in d for d in domains)
+                or len(names & key) < 2):
+            return self._send(400, b"rejected: not a usable youtube cookies export")
+        dest = Path(os.environ.get("COOKIES_FILE", "/app/secrets/cookies.txt"))
+        try:
+            if dest.is_file():
+                dest.with_name(dest.name + ".bak").write_bytes(dest.read_bytes())
+            tmp = dest.with_name(dest.name + ".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, dest)
+        except OSError as e:
+            return self._send(500, f"write failed: {e}".encode())
+        body = json.dumps({"ok": True, "rows": len(rows)}).encode()
+        return self._send(200, body, "application/json")
+
     def do_POST(self):
-        """the import door: one requested row -> the job -> the shelf."""
+        """the import door (/fetch) and the cookie relay door (/cookies)."""
+        path = urlparse(self.path).path
+        n = int(self.headers.get("Content-Length") or 0)
+        data = self.rfile.read(n) if n else b""
+        if path == "/cookies":
+            return self._cookies(data)
         if not self._authorized():
             return self._deny()
-        if urlparse(self.path).path != "/fetch":
+        if path != "/fetch":
             return self._send(404, b"not found")
         try:
-            n = int(self.headers.get("Content-Length") or 0)
-            payload = json.loads(self.rfile.read(n) or b"{}")
+            payload = json.loads(data or b"{}")
         except Exception:
             return self._send(400, b"bad json")
         t = payload.get("track") or {}

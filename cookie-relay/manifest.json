@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "432 cookie relay",
+  "version": "1.0",
+  "description": "auto-exports this profile's youtube.com cookies to the 432 shelf.",
+  "permissions": ["cookies", "alarms", "storage"],
+  "host_permissions": ["https://*.youtube.com/*", "https://audio.gqz.app/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "432 cookie relay" },
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

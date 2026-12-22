@@ -79,22 +79,8 @@ html, body {
   flex-shrink: 0;
 }
 
-.tagadd {
-  width: 100%;
-  font-size: 10px;
-  padding: 3px 4px;
-}
-
 /* +tag sits in the art column; the tags line up with the title/url
-   (Frank 2026-12-24) - same 86px track as the namerow */
-.tags {
-  display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
-  column-gap: 8px;
-  row-gap: 3px;
-  align-items: center;
-  margin-top: 0;
-}
+   (Frank 2026-12-24) - the grid lives with the other input styles */
 .tagrow {
   display: flex;
   flex-wrap: wrap;
@@ -216,11 +202,11 @@ html, body {
 .nm { width: 100%; }
 .ord { width: 42px; text-align: center; }
 .u { width: 100%; background: #15161f; border: 1px solid #23232c; border-radius: 6px; color: inherit; font: inherit; padding: 3px 6px; }
-.tags { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-top: 4px; }
+.tags { display: grid; grid-template-columns: 86px minmax(0, 1fr); column-gap: 8px; row-gap: 3px; align-items: center; margin-top: 0; }
 .pill { display: inline-flex; align-items: center; gap: 2px; background: #1c2233; border: 1px solid #2c4a66; color: #9fc0e0; border-radius: 999px; padding: 1px 3px 1px 8px; font-size: 10px; }
 .pillx { background: none; border: none; color: #6b6b78; cursor: pointer; font-size: 10px; padding: 0 3px; line-height: 1; }
 .pillx:hover { color: #e07a7a; }
-.tagadd { width: 76px; font-size: 10px; }
+.tagadd { width: 100%; font-size: 10px; }
 .empty { color: #6b6b78; font-size: 12px; padding: 18px 2px; }
 #lib { padding-bottom: 88px; }
 #playbar {

@@ -7,7 +7,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 #lib {
-  max-width: 860px;
+  max-width: 780px;
   margin: 0 auto;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(28px + env(safe-area-inset-bottom));
   display: flex;
@@ -135,6 +135,20 @@ html, body {
 }
 .brow { display: flex; gap: 4px; margin-top: 2px; }
 .artcell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.artcell .brow { flex-wrap: wrap; justify-content: center; margin-top: 1px; }
+/* the add form on a phone: two lines, not four (Frank 2026-12-22) */
+@media (max-width: 560px) {
+  #addsec .row {
+    display: grid;
+    grid-template-columns: 1fr 150px;
+    gap: 6px;
+    align-items: center;
+  }
+  #addurl { grid-area: 1 / 1; width: 100%; }
+  #addbtn { grid-area: 1 / 2; }
+  #addname { grid-area: 2 / 1; width: 100%; }
+  #addtags { grid-area: 2 / 2; width: 100%; }
+}
 .dur { font-size: 9.5px; color: #6b6b78; font-variant-numeric: tabular-nums; }
 .listhead {
   display: none;
@@ -170,7 +184,7 @@ html, body {
 #playbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 10px max(14px, calc((100% - 780px) / 2)) calc(10px + env(safe-area-inset-bottom, 0px));
   background: #101014; border-top: 1px solid #23232c;
 }
 #playcount { font-size: 12px; color: #9fc0e0; }

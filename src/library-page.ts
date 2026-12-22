@@ -142,7 +142,7 @@ function badgeFor(t: Track): string {
     return `<button class="badge ${t.progress === "failed" ? "qoff" : "qon"}" title="the lane is on it">${esc(t.progress)}</button>`;
   }
   if (t.status === "shipped") {
-    return `<button class="badge shipped" data-st="${esc(t.id)}" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
+    return `<button class="badge shipped" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
   return t.requested
@@ -160,27 +160,30 @@ function renderRows(): void {
         <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="\u2013" title="the order in the playlist">
         <input type="checkbox" class="sk" data-want="${esc(t.id)}"
           ${t.wanted ? "checked" : ""} title="load into player - the player picks up ticked songs">
-        <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
       </div>
       <div class="stack">
         <div class="namerow">
-          ${thumb
-            ? `<img class="thumb${t.status === "shipped" ? "" : " notready"}" src="${esc(thumb)}" alt="" loading="lazy" title="tap to play">`
-            : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
+          <div class="artcell">
+            ${thumb
+              ? `<img class="thumb${t.status === "shipped" ? "" : " notready"}" src="${esc(thumb)}" alt="" loading="lazy" title="tap to play">`
+              : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
+            <div class="brow">${tunBadge(t)}<span class="dur">${t.secs ? mmss(t.secs) : ""}</span></div>
+          </div>
           <div class="cell">
             <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
             <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
-            <div class="brow">${tunBadge(t)}<span class="dur">${t.secs ? mmss(t.secs) : ""}</span></div>
           </div>
         </div>
         <div class="brow">
           ${badgeFor(t)}
           ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
+          ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
           ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
           <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
         </div>
         <div class="tags">
           ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
+          <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
         </div>
       </div>
     </div>`;
@@ -527,9 +530,18 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
-  if (d.st !== undefined) {
-    const t = trackBy(d.st);
-    if (t) { t.status = t.status === "shipped" ? "queued" : "shipped"; saveNow(t); renderRows(); }
+  if (d.redl !== undefined) {
+    // the explicit redownload door (Frank 2026-12-22) - it also serves
+    // failed rows as the retry
+    const t = trackBy(d.redl);
+    if (t) {
+      t.requested = true;
+      t.progress = "";
+      if (t.status === "shipped") t.status = "queued";
+      saveNow(t);
+      renderRows();
+      say("redownload requested");
+    }
     return;
   }
   if (d.rm !== undefined) {

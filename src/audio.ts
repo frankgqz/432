@@ -325,7 +325,9 @@ export class Engine {
   // tabs where timers and rAF don't (tonight's own lesson). the swap's fade-in
   // lifts the next song.
   static readonly FADE_OUT = 4;
+  fadeEnabled = true; // the toggle (Frank 2026-12-22)
   tickFade(): void {
+    if (!this.fadeEnabled) return;
     if (!this.ctx || !this.endGain || !this.el || !this.el.src) return;
     const d = this.duration;
     const p = this.position;
@@ -345,5 +347,14 @@ export class Engine {
       g.setValueAtTime(Math.max(0.0001, Math.min(1, wall / Engine.FADE_OUT)), t);
       g.linearRampToValueAtTime(0.0001, t + wall);
     }
+  }
+
+  // turning the fade OFF disarms a ramp that is already scheduled
+  stopFade(): void {
+    if (!this.ctx || !this.endGain) return;
+    const g = this.endGain.gain;
+    const t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(1, t);
   }
 }

@@ -230,6 +230,18 @@ export function initPlayer(): void {
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
+  // the end-of-song fade is a toggle (Frank 2026-12-22: "can this be a
+  // toggled option") - remembered per device like any other knob
+  const fadeBtn = $("fadeBtn");
+  const setFade = (on: boolean) => {
+    engine.fadeEnabled = on;
+    if (!on) engine.stopFade();
+    fadeBtn.textContent = "fade · " + (on ? "on" : "off");
+    try { localStorage.setItem("432.fade", on ? "on" : "off"); } catch { /* private mode */ }
+  };
+  try { setFade(localStorage.getItem("432.fade") !== "off"); } catch { setFade(true); }
+  fadeBtn.onclick = () => setFade(!engine.fadeEnabled);
+
   // seek rides the padded wrapper: the 4px bar alone is a sliver to
   // hit (Frank 2026-12-22: "the seek bar can be easier to press")
   $("barpad").onclick = (e) => {

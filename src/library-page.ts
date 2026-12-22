@@ -310,9 +310,18 @@ function playlistItems(): PlayItem[] {
 
 async function playTrack(t: Track): Promise<void> {
   if (t.status !== "shipped") {
-    // the photo is also the download door (Frank 2026-12-21)
-    if (!t.requested) { t.requested = true; saveNow(t); renderRows(); say("download requested"); }
-    else say("already in the queue");
+    // the photo is also the download door (Frank 2026-12-21). a failed
+    // row RE-downloads: the worker only kicks on an empty progress, so
+    // the click clears the stale "failed" stamp (Frank 2026-12-22
+    // "trying to redownload songs and it is not working smoothly")
+    const retry = t.progress === "failed";
+    if (!t.requested || retry) {
+      t.requested = true;
+      t.progress = "";
+      saveNow(t);
+      renderRows();
+      say(retry ? "retrying download" : "download requested");
+    } else say("already in the queue");
     return;
   }
   if (!t.wanted) { t.wanted = true; saveNow(t); render(); } // playing = joining the playlist
@@ -509,7 +518,13 @@ document.addEventListener("click", (e) => {
   }
   if (d.qbtn !== undefined) {
     const t = trackBy(d.qbtn);
-    if (t) { t.requested = !t.requested; saveNow(t); renderRows(); }
+    if (t) {
+      t.requested = !t.requested;
+      // re-requesting clears a stale failed stamp so the kick fires
+      if (t.requested && t.progress === "failed") t.progress = "";
+      saveNow(t);
+      renderRows();
+    }
     return;
   }
   if (d.st !== undefined) {

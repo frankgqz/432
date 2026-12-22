@@ -50,7 +50,7 @@
 }
 
 #keyName {
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   color: var(--dim);
 }
 
@@ -76,6 +76,23 @@
   border-radius: 999px;
   background: var(--line);
   overflow: hidden;
+}
+
+/* the seek hit strip: the visible bar is a sliver, the finger is
+   not (Frank 2026-12-22) */
+#barpad {
+  position: relative;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#barpad::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8px;
+  bottom: -8px;
 }
 
 #fill {
@@ -142,14 +159,17 @@
 
 /* the eq cycle button rides the step look, just wider */
 #eqBtn {
-  padding: 0 10px;
+  /* .step pins width: 24px and the label then paints outside the
+     box, hanging off the screen - width: auto is the fix */
+  width: auto;
+  padding: 0 8px;
   white-space: nowrap;
 }
 
 /* the key / bpm knobs */
 .knob {
-  gap: 10px;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 6px 10px;
   border-radius: 999px;
   background: var(--card);
   border: 1px solid var(--line);
@@ -170,13 +190,13 @@
 }
 
 .readout {
-  min-width: 64px;
+  min-width: 56px;
   text-align: center;
 }
 
 .micro {
-  letter-spacing: 0.14em;
-  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  font-size: 0.55rem;
   color: var(--dim);
 }
 
@@ -247,7 +267,7 @@
   width: 100%;
   min-height: 0;
   margin: 0;
-  padding: 6px 14px 8px;
+  padding: 8px 14px 8px;
   gap: 6px;
 }
 
@@ -279,8 +299,8 @@
 }
 
 .knob {
-  padding: 5px 8px;
-  gap: 6px;
+  padding: 4px 6px;
+  gap: 4px;
   border-radius: 12px;
 }
 
@@ -292,11 +312,11 @@
 }
 
 #keyVal, #bpmVal {
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .readout {
-  min-width: 54px;
+  min-width: 44px;
 }
 
 .transport {

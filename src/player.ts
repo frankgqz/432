@@ -230,10 +230,12 @@ export function initPlayer(): void {
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-  $("bar").onclick = (e) => {
+  // seek rides the padded wrapper: the 4px bar alone is a sliver to
+  // hit (Frank 2026-12-22: "the seek bar can be easier to press")
+  $("barpad").onclick = (e) => {
     const d = engine.duration;
     if (!d) return;
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const rect = $("bar").getBoundingClientRect();
     engine.seek(((e.clientX - rect.left) / rect.width) * d);
   };
 }

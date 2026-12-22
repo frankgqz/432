@@ -130,6 +130,24 @@ export default {
         });
       }
 
+      // the official youtube title for a link - the source's name
+      const officialTitle = async (link) => {
+        const m = String(link).match(/[?&]v=([\w-]{11})/) || String(link).match(/youtu\.be\/([\w-]{11})/)
+          || String(link).match(/shorts\/([\w-]{11})/);
+        const vid = m ? m[1] : (/^[\w-]{11}$/.test(String(link)) ? String(link) : "");
+        if (!vid) return "";
+        try {
+          const r = await fetch(
+            "https://www.youtube.com/oembed?url=" + "https://www.youtube.com/watch?v=" + vid + "&format=json",
+          );
+          if (!r.ok) return "";
+          const j = await r.json();
+          return String(j.title || "");
+        } catch {
+          return "";
+        }
+      };
+
       // upsert one row or a batch: {tracks:[...]} or {track:{...}}. the ticks
       // are per-user (the playlist table); row fields belong to the row's
       // owner (or the admin). non-admin song storage is capped at 1GB.
@@ -161,6 +179,18 @@ export default {
           if (!me.admin) {
             const row = await db.prepare("SELECT owner FROM tracks WHERE id = ?1").bind(id).first();
             if (row && row.owner !== me.email) continue; // others' rows: tick-only
+          }
+          // the name follows the SOURCE whenever the pipeline touches the
+          // track (Frank 2026-12-22: "custom names get wiped by the official
+          // name if a track is redownloaded/shipped") - the wipe happens at
+          // the request, so the shelf file also gets named after the source.
+          const willKick = t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
+          if (willKick) {
+            const official = await officialTitle(String(t.link || t.origUrl || t.url || ""));
+            if (official) {
+              t.name = official;
+              t.origTitle = official;
+            }
           }
           await stmt.bind(
             id,

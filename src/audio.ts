@@ -11,6 +11,30 @@ import processorUrl from "@soundtouchjs/audio-worklet/processor?url";
 // media elements alive in the background but freeze stream-fed pages.
 const CENTS_432 = -31.766;
 
+// 0.1s of 8kHz mono silence, as a wav blob url - the keepalive's fuel
+function silenceUrl(): string {
+  const n = 800;
+  const buf = new Uint8Array(44 + n);
+  const dv = new DataView(buf.buffer);
+  const w = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i);
+  };
+  w(0, "RIFF");
+  dv.setUint32(4, 36 + n, true);
+  w(8, "WAVEfmt ");
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, 8000, true);
+  dv.setUint32(28, 8000, true);
+  dv.setUint16(32, 1, true);
+  dv.setUint16(34, 8, true);
+  w(36, "data");
+  dv.setUint32(40, n, true);
+  buf.fill(128, 44); // 8-bit silence = the midpoint
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
 export class Engine {
   private ctx: AudioContext | null = null;
   master: GainNode | null = null; // public: keeps the graph head referenced
@@ -19,6 +43,7 @@ export class Engine {
   private node: SoundTouchNode | null = null;
   private el: HTMLAudioElement | null = null; // the song, as a media element
   private srcNode: MediaElementAudioSourceNode | null = null;
+  private keep: HTMLAudioElement | null = null; // the silent keepalive (below)
   private healTimer = 0;
   private buffer: AudioBuffer | null = null; // the decode, for the tuning vote
   private blob: Blob | null = null;
@@ -51,8 +76,31 @@ export class Engine {
       this.lane = lane;
       this.trackGain = trackGain;
       this.attachEl();
+      this.attachKeepalive();
     }
     if (this.ctx.state === "suspended") await this.ctx.resume();
+  }
+
+  // the silent keepalive (Frank 2026-12-22: "next song stops after a few
+  // seconds" when tabbed away): chrome suspends the Web Audio engine of a
+  // HIDDEN tab shortly after the handoff. a plain looping silent <audio>
+  // holds the tab's media rights, and its timeupdate events - which DO fire
+  // in background tabs, unlike timers - are our wake channel out there:
+  // each tick resumes a suspended context and revives a stalled element.
+  private attachKeepalive(): void {
+    const keep = document.createElement("audio");
+    keep.loop = true;
+    keep.setAttribute("playsinline", "");
+    keep.style.display = "none";
+    keep.src = silenceUrl();
+    document.body.appendChild(keep);
+    keep.ontimeupdate = () => {
+      if (this.ctx && this.ctx.state === "suspended") void this.ctx.resume();
+      if (this.playing && this.el && this.el.src && this.el.paused && !this.el.ended) {
+        void this.el.play().catch(() => {});
+      }
+    };
+    this.keep = keep;
   }
 
   // one media element PER TRACK: a source node left attached across an
@@ -161,6 +209,7 @@ export class Engine {
     this.playing = true;
     this.applyTuning();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    if (this.keep) void this.keep.play().catch(() => {});
     if (!this.healTimer) {
       // self-heal: "playing" but the element sits paused and not ended = the
       // OS or a gesture hiccup stopped it - nudge it back to life.
@@ -178,6 +227,8 @@ export class Engine {
       this.el.pause();
     }
     this.playing = false;
+    // the keepalive keeps running even here - the swap's own pause() lands
+    // right in the handoff window the keepalive exists to protect
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
   }
 

@@ -162,10 +162,10 @@ function renderRows(): void {
             : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
           <div class="cell">
             <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
+            <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
             <div class="brow">${tunBadge(t)}<span class="dur">${t.secs ? mmss(t.secs) : ""}</span></div>
           </div>
         </div>
-        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
         <div class="brow">
           ${badgeFor(t)}
           ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
@@ -552,16 +552,21 @@ document.addEventListener("change", (e) => {
     // replacing the url = the song changed source: the art follows, the
     // stale duration blanks (the lane refills it from the new link), and a
     // shipped row re-queues WITH the download re-requested (its old file
-    // is stale). saved immediately - no debounce race with a refresh.
+    // stale). saved immediately - no debounce race with a refresh.
+    const oldLink = t.link;
     t.link = normLink(el.value);
     el.value = t.link;
     t.secs = 0;
     if (t.status === "shipped") { t.status = "queued"; t.requested = true; }
     saveNow(t);
     renderRows();
-    // the name follows the source: the official title overwrites it
-    void fetchTitle(t.link).then((title) => {
-      if (title && t.name !== title) { t.name = title; saveNow(t); renderRows(); }
+    // the name follows the source ONLY when it was never customized (Frank
+    // 2026-12-22: "re/shipping re-updates the name from a custom name") -
+    // if the old link's title equals the current name, the name was auto and
+    // the new source may retitle it. a custom name always survives.
+    void Promise.all([fetchTitle(oldLink), fetchTitle(t.link)]).then(([oldTitle, title]) => {
+      const wasAuto = !t.name || !oldTitle || t.name === oldTitle;
+      if (title && wasAuto && t.name !== title) { t.name = title; saveNow(t); renderRows(); }
     });
   }
 });

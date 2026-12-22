@@ -125,7 +125,7 @@ button:hover { border-color: #4a7fb5; }
 .card.neg .nm { text-decoration: line-through; opacity: .5; }
 .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cell input { width: 100%; font-size: 12px; }
-.cell .u { font-size: 10.5px; padding: 4px 7px; }
+.cell .u { font-size: 12px; padding: 3px 6px; }
 .prov { font-size: 10px; color: #6b6b78; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prov a { color: #4a7fb5; text-decoration: none; }
 .sk { width: 15px; height: 15px; accent-color: #8b4a4a; margin: 0 auto; cursor: pointer; }

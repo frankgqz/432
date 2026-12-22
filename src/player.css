@@ -232,3 +232,79 @@
     gap: 8px;
   }
 }
+
+/* the THIN bar: these beat style.css's phone-column player (its #app was
+   430px wide, .hero a 132px circle, .step 56px squares) - Frank 2026-12-22
+   "fit it in a thin header". */
+#app {
+  max-width: none;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 14px 8px;
+  gap: 6px;
+}
+
+.hero, #t432 {
+  width: auto;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: 700 12px/30px system-ui;
+  letter-spacing: 0.08em;
+  align-self: center;
+}
+
+#title {
+  font-size: 12.5px;
+  text-align: left;
+  min-height: 0;
+  line-height: 1.3;
+}
+
+#bar {
+  height: 4px;
+  margin-top: 4px;
+}
+
+#times {
+  margin-top: 2px;
+  font-size: 10px;
+}
+
+.knob {
+  padding: 5px 8px;
+  gap: 6px;
+  border-radius: 12px;
+}
+
+.step {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+#keyVal, #bpmVal {
+  font-size: 13px;
+}
+
+.readout {
+  min-width: 54px;
+}
+
+.transport {
+  gap: 6px;
+}
+
+.tbtn {
+  width: 34px;
+  height: 34px;
+  font-size: 0.85rem;
+}
+
+.tbtn.big {
+  width: 40px;
+  height: 40px;
+  font-size: 1rem;
+}

@@ -140,6 +140,12 @@
   transform: scale(0.97);
 }
 
+/* the eq cycle button rides the step look, just wider */
+#eqBtn {
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
 /* the key / bpm knobs */
 .knob {
   gap: 10px;

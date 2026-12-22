@@ -209,6 +209,12 @@ function tunBadge(t: Track): string {
 }
 
 $("sendplayer").onclick = () => playPlaylist();
+
+// the big play button = "play the playlist" from idle (Frank 2026-12-22);
+// once a track is loaded it stays the ordinary play/pause toggle.
+$("play").addEventListener("click", () => {
+  if (($("title").textContent || "").trim() === "nothing playing") void playPlaylist();
+});
 $("shelfsync").onclick = () => void syncFromShelf();
 
 // ---------- the player bridge ----------

@@ -1,0 +1,176 @@
+/* the player's design layer (Frank 2026-12-22: "a bit nicer") -
+   linked last so these rules win the tie. one composition on the
+   dark page: quiet chrome, one bright circle = the play button. */
+
+#app {
+  --ink: #f4f4f6;
+  --dim: rgba(244, 244, 246, 0.52);
+  --line: rgba(244, 244, 246, 0.1);
+  --card: rgba(244, 244, 246, 0.05);
+}
+
+/* the now-playing block */
+#title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+#fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ink);
+  box-shadow: 0 0 12px rgba(244, 244, 246, 0.35);
+}
+
+#times {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  color: var(--dim);
+  letter-spacing: 0.02em;
+}
+
+/* the transport - the play circle is the hero */
+.transport {
+  gap: 18px;
+  align-items: center;
+}
+
+.tbtn {
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.tbtn:hover {
+  background: rgba(244, 244, 246, 0.1);
+  border-color: rgba(244, 244, 246, 0.22);
+}
+
+.tbtn:active {
+  transform: scale(0.95);
+}
+
+.tbtn.big {
+  width: 84px;
+  height: 84px;
+  background: var(--ink);
+  border-color: transparent;
+  color: #0b0b0e;
+  font-size: 1.6rem;
+  box-shadow: 0 10px 30px rgba(244, 244, 246, 0.18);
+}
+
+.tbtn.big:hover {
+  background: #fff;
+  transform: scale(1.04);
+}
+
+.tbtn.big:active {
+  transform: scale(0.97);
+}
+
+/* the key / bpm knobs */
+.knob {
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.step {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.step:hover {
+  background: rgba(244, 244, 246, 0.1);
+}
+
+.readout {
+  min-width: 64px;
+  text-align: center;
+}
+
+.micro {
+  letter-spacing: 0.14em;
+  font-size: 0.58rem;
+  color: var(--dim);
+}
+
+.readout span:last-child {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* the 432 hero toggle */
+#t432 {
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+#t432[aria-pressed="true"] {
+  background: var(--ink);
+  color: #0b0b0e;
+  border-color: transparent;
+}
+
+/* the library's own header (the counts moved here, Frank 2026-12-22) */
+#libhead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 22px 0 10px;
+}
+
+#libhead h1 {
+  margin: 0;
+}
+
+#counts {
+  color: var(--dim);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 560px) {
+  .tbtn {
+    width: 52px;
+    height: 52px;
+  }
+
+  .tbtn.big {
+    width: 76px;
+    height: 76px;
+  }
+}

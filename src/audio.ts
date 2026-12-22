@@ -58,6 +58,14 @@ export class Engine {
     this.offset = 0;
   }
 
+  // warm the audio path inside a user gesture (Frank 2026-12-22, android:
+  // the bridge's play() was losing the gesture race and falling back to raw
+  // Web Audio, which the screen lock suspends). once the media element has
+  // played once it stays unlocked.
+  async unlock(): Promise<void> {
+    await this.ensure();
+  }
+
   get duration(): number { return this.buffer?.duration ?? 0; }
 
   // the decoded buffer, for the tuning vote at play time

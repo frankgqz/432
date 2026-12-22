@@ -127,7 +127,11 @@ function paintKey(): void {
 
 function setMedia(): void {
   if (!("mediaSession" in navigator) || index < 0) return;
-  navigator.mediaSession.metadata = new MediaMetadata({ title: items[index].title, artist: "432" });
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: items[index].title,
+    artist: "432",
+    artwork: [{ src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }],
+  });
   navigator.mediaSession.setActionHandler("play", () => { engine.play(); updatePlayBtn(); });
   navigator.mediaSession.setActionHandler("pause", () => { engine.pause(); updatePlayBtn(); });
   navigator.mediaSession.setActionHandler("previoustrack", prev);
@@ -150,6 +154,14 @@ export function initPlayer(): void {
   };
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
+  // the first touch unlocks the audio path (android background playback)
+  const warm = () => {
+    void engine.unlock();
+    window.removeEventListener("pointerdown", warm);
+    window.removeEventListener("keydown", warm);
+  };
+  window.addEventListener("pointerdown", warm);
+  window.addEventListener("keydown", warm);
   $("t432").onclick = () => {
     const on = $("t432").getAttribute("aria-pressed") !== "true";
     $("t432").setAttribute("aria-pressed", String(on));

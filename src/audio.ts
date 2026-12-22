@@ -18,6 +18,8 @@ export class Engine {
   private trackGain: GainNode | null = null; // loudnorm: one static gain per track
   private node: SoundTouchNode | null = null;
   private el: HTMLAudioElement | null = null; // the song, as a media element
+  private srcNode: MediaElementAudioSourceNode | null = null;
+  private healTimer = 0;
   private buffer: AudioBuffer | null = null; // the decode, for the tuning vote
   private blob: Blob | null = null;
   private decoding: Promise<AudioBuffer> | null = null;
@@ -37,38 +39,61 @@ export class Engine {
       await SoundTouchNode.register(ctx, processorUrl);
       const master = ctx.createGain();
       master.connect(ctx.destination);
-      const el = document.createElement("audio");
-      el.setAttribute("playsinline", "");
-      el.preload = "auto";
-      el.style.display = "none";
-      // the element's rate must shift pitch like a raw source (the tempo
-      // compensation downstream assumes it)
-      el.preservesPitch = false;
-      (el as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
-      document.body.appendChild(el);
-      const src = ctx.createMediaElementSource(el);
       const node = new SoundTouchNode({ context: ctx });
       node.connect(master);
       const lane = ctx.createGain();
       const trackGain = ctx.createGain();
       lane.connect(trackGain);
       trackGain.connect(node);
-      src.connect(lane);
-      el.onended = () => {
-        if (this.playing) this.onEnded?.();
-      };
       this.ctx = ctx;
       this.master = master;
       this.node = node;
       this.lane = lane;
       this.trackGain = trackGain;
-      this.el = el;
+      this.attachEl();
     }
     if (this.ctx.state === "suspended") await this.ctx.resume();
   }
 
+  // one media element PER TRACK: a source node left attached across an
+  // end-of-track src swap can go silent on android (Frank 2026-12-22: "plays
+  // for maybe 5-10 seconds then stops") - fresh element, fresh source node.
+  private attachEl(): void {
+    const el = document.createElement("audio");
+    el.setAttribute("playsinline", "");
+    el.preload = "auto";
+    el.style.display = "none";
+    // the element's rate must shift pitch like a raw source (the tempo
+    // compensation downstream assumes it)
+    el.preservesPitch = false;
+    (el as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
+    document.body.appendChild(el);
+    const src = this.ctx!.createMediaElementSource(el);
+    src.connect(this.lane!);
+    el.onended = () => {
+      // only a REAL end chains on - a spurious ended must not advance
+      if (this.playing && this.position >= this.duration - 0.5) this.onEnded?.();
+    };
+    this.el = el;
+    this.srcNode = src;
+  }
+
+  private detachEl(): void {
+    if (!this.el) return;
+    try { this.el.pause(); } catch { /* already stopped */ }
+    this.el.onended = null;
+    this.el.removeAttribute("src");
+    this.el.load();
+    this.el.remove();
+    try { this.srcNode?.disconnect(); } catch { /* already gone */ }
+    this.el = null;
+    this.srcNode = null;
+  }
+
   async load(blob: Blob): Promise<void> {
     await this.ensure();
+    this.detachEl();
+    this.attachEl();
     if (this.objUrl) URL.revokeObjectURL(this.objUrl);
     this.objUrl = URL.createObjectURL(blob);
     this.el!.src = this.objUrl;
@@ -131,11 +156,20 @@ export class Engine {
     if (!this.el || !this.el.src) return;
     if (Math.abs(this.el.currentTime - this.offset) > 0.25) this.el.currentTime = this.offset;
     void this.el.play().catch(() => {
-      /* blocked: the next tap retries */
+      /* blocked: the watchdog below keeps nudging */
     });
     this.playing = true;
     this.applyTuning();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    if (!this.healTimer) {
+      // self-heal: "playing" but the element sits paused and not ended = the
+      // OS or a gesture hiccup stopped it - nudge it back to life.
+      this.healTimer = window.setInterval(() => {
+        if (this.playing && this.el && this.el.src && this.el.paused && !this.el.ended) {
+          void this.el.play().catch(() => {});
+        }
+      }, 1500);
+    }
   }
 
   pause(): void {

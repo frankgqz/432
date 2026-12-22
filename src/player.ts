@@ -73,32 +73,42 @@ async function stamp(got: Loaded, it: PlayItem): Promise<void> {
     key: got.key ?? null,
     bpm: got.bpm ?? null,
   };
+  // no homework when every vote is already there (Frank 2026-12-22: the
+  // votes live at download now) - decoding an already-voted song in the
+  // background was landing CPU in the first seconds of the next track.
+  const needTuning = !!got.cacheId && (got.tuningConfidence == null || got.tuningConfidence <= 0.20);
+  const needKeyBpm = !!got.cacheId && (got.key == null || got.bpm == null);
+  const needLufs = !!got.cacheId && got.lufs == null;
+  if (!needTuning && !needKeyBpm && !needLufs) {
+    healHook?.(it.name, info);
+    return;
+  }
   try {
     const buf = await engine.bufferForAnalysis();
-    if (got.cacheId && (got.tuningConfidence == null || got.tuningConfidence <= 0.20)) {
+    if (needTuning) {
       try {
         const tun = analyzeTuningFromBuffer(buf);
         engine.setTrackCents(tun.cents);
-        void updateTuning(got.cacheId, tun);
+        void updateTuning(got.cacheId!, tun);
         info.cents = tun.cents;
         info.confidence = tun.confidence;
       } catch { /* keep the ? */ }
     }
-    if (got.cacheId && (got.key == null || got.bpm == null)) {
+    if (needKeyBpm) {
       // the original key + tempo (Frank 2026-12-22: "yes please")
       try {
         const key = analyzeKeyFromBuffer(buf);
         const bpm = analyzeTempoFromBuffer(buf);
-        void updateAnalysis(got.cacheId, { key, bpm });
+        void updateAnalysis(got.cacheId!, { key, bpm });
         info.key = key || null;
         info.bpm = bpm || null;
       } catch { /* keep the ? */ }
     }
-    if (got.cacheId && got.lufs == null) {
+    if (needLufs) {
       try {
         const lufs = analyzeLufsFromBuffer(buf);
         engine.setTrackLufs(lufs);
-        void updateLufs(got.cacheId, lufs);
+        void updateLufs(got.cacheId!, lufs);
       } catch { /* raw loudness */ }
     }
     if (info.key) { curKey = info.key; paintKey(); }
@@ -121,10 +131,18 @@ function updatePlayBtn(): void {
   $("play").innerHTML = engine.playing ? "❙❙" : "▶";
 }
 
-function next(): void { if (items.length) void playItem(items, (index + 1) % items.length); }
+function next(): void {
+  if (items.length) {
+    void playItem(items, (index + 1) % items.length)
+      .catch((e) => console.warn("advance failed", e));
+  }
+}
 function prev(): void {
   if (engine.position > 3) { engine.seek(0); return; }
-  if (items.length) void playItem(items, (index - 1 + items.length) % items.length);
+  if (items.length) {
+    void playItem(items, (index - 1 + items.length) % items.length)
+      .catch((e) => console.warn("advance failed", e));
+  }
 }
 engine.onEnded = next;
 

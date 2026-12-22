@@ -136,9 +136,12 @@ html, body {
   color: #6b6b78;
 }
 .brow { display: flex; gap: 4px; margin-top: 2px; flex-wrap: wrap; }
-/* the settled line (Frank 2026-12-24): meta pill left, status + caret right */
+/* the settled line (Frank 2026-12-24): meta pill left at the image's edge,
+   status + caret right. id-level: stale float/margin rules elsewhere in
+   this sheet lose to source order otherwise */
+#rows .statusline .badge { float: none; margin: 0; }
+#rows .statusline .badge.tun { margin-right: auto; }
 .statusline { align-items: center; }
-.statusline .badge.tun { margin-right: auto; }
 /* the actions dropdown (Frank: "a little arrow dropdown") - the panel is
    .menu; the button is .caret (a `.menu` class here would hide the button) */
 .menuwrap { position: relative; }

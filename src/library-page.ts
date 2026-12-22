@@ -150,31 +150,32 @@ function renderRows(): void {
     const thumb = thumbOf(t.link);
     return `
     <div class="card${t.wanted ? "" : " neg"}" data-id="${esc(t.id)}" draggable="true">
-      <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="\u2013" title="the order in the playlist">
-      <div class="artcell">
-        ${thumb
-          ? `<img class="thumb${t.status === "shipped" ? "" : " notready"}" src="${esc(thumb)}" alt="" loading="lazy" title="tap to play">`
-          : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
-        <span class="dur">${t.secs ? mmss(t.secs) : ""}</span>
-        ${tunBadge(t)}
+      <div class="idcol">
+        <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="\u2013" title="the order in the playlist">
+        <input type="checkbox" class="sk" data-want="${esc(t.id)}"
+          ${t.wanted ? "checked" : ""} title="load into player - the player picks up ticked songs">
       </div>
-      <input type="checkbox" class="sk" data-want="${esc(t.id)}"
-        ${t.wanted ? "checked" : ""} title="load into player - the player picks up ticked songs">
-      <div class="cell">
-        <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
+      <div class="stack">
+        <div class="namerow">
+          ${thumb
+            ? `<img class="thumb${t.status === "shipped" ? "" : " notready"}" src="${esc(thumb)}" alt="" loading="lazy" title="tap to play">`
+            : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
+          <div class="cell">
+            <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
+            <div class="brow">${tunBadge(t)}<span class="dur">${t.secs ? mmss(t.secs) : ""}</span></div>
+          </div>
+        </div>
+        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
+        <div class="brow">
+          ${badgeFor(t)}
+          ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
+          ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
+          <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
+        </div>
         <div class="tags">
           ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
           <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
         </div>
-      </div>
-      <div class="cell">
-        <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
-        <span class="brow">
-          ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
-          ${badgeFor(t)}
-          ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
-          <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
-        </span>
       </div>
     </div>`;
   }).join("") || `<div class="empty">nothing matches</div>`;
@@ -211,9 +212,17 @@ function tunBadge(t: Track): string {
 $("sendplayer").onclick = () => playPlaylist();
 
 // the big play button = "play the playlist" from idle (Frank 2026-12-22);
-// once a track is loaded it stays the ordinary play/pause toggle.
+// once a track is loaded it stays the ordinary play/pause toggle. one
+// press drives it: a single-flight guard, so presses during the load are
+// swallowed instead of stacking loads (Frank: "play should start straight
+// away").
+let starting = false;
 $("play").addEventListener("click", () => {
-  if (($("title").textContent || "").trim() === "nothing playing") void playPlaylist();
+  const idle = ($("title").textContent || "").trim() === "nothing playing";
+  if (idle && !starting) {
+    starting = true;
+    void playPlaylist().finally(() => { starting = false; });
+  }
 });
 $("shelfsync").onclick = () => void syncFromShelf();
 
@@ -289,10 +298,11 @@ async function playTrack(t: Track): Promise<void> {
   }
 }
 
-function playPlaylist(): void {
+function playPlaylist(): Promise<void> {
   const list = playlistItems();
-  if (!list.length) { say("nothing ready yet - tick load and download first"); return; }
-  void playItem(list, 0);
+  if (!list.length) { say("nothing ready yet - tick load and download first"); return Promise.resolve(); }
+  say("loading...");
+  return playItem(list, 0).then(() => say("")).catch(() => say("could not load that song"));
 }
 
 async function syncFromShelf(): Promise<void> {
@@ -651,15 +661,19 @@ async function boot(): Promise<void> {
     say("loaded");
     void api("/api/me").then((m) => {
       const who = $("who");
-      if (!who || !m || !m.email) return;
+      if (!who || !m) return;
       const mb = Math.round((m.used || 0) / 1048576);
       const line = m.limit ? `${mb} MB of 1 GB` : `${mb} MB`;
-      who.innerHTML = (m.logout
-        ? `<a href="${esc(m.logout)}" title="log out">${esc(m.email)}</a>`
-        : esc(m.email)) + ` <span class="hint">${line}</span>`;
+      const login = `<a class="badge open" href="/cdn-cgi/access/login">log in</a>`;
+      who.innerHTML = (m.email ? esc(m.email) : login)
+        + ` <span class="hint">${line}</span>`
+        + (m.logout ? ` <a class="badge" href="${esc(m.logout)}">log out</a>` : "");
     }).catch(() => { /* the token bar explains itself */ });
     await loadCache();
     render(); // the cache-aware badges
+    // warm the first playlist track so the play button answers at once
+    const first = playlistItems()[0];
+    if (first) void first.load().catch(() => { /* syncFromShelf retries */ });
     void syncFromShelf(); // the offline lane keeps the device warm
   } catch {
     $("unlockbar").hidden = false;

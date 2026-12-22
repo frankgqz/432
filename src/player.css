@@ -7,6 +7,14 @@
   --dim: rgba(244, 244, 246, 0.52);
   --line: rgba(244, 244, 246, 0.1);
   --card: rgba(244, 244, 246, 0.05);
+  /* the player stays in view while the library scrolls (Frank 2026-12-22) */
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #0b0b0e;
+  margin: 0 -12px;
+  padding: 10px 12px 12px;
+  border-bottom: 1px solid rgba(244, 244, 246, 0.08);
 }
 
 /* the now-playing block */

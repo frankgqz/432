@@ -62,13 +62,31 @@ button:hover { border-color: #4a7fb5; }
   gap: 8px;
   align-items: flex-start;
 }
+/* the player sticks to the TOP of the page (Frank 2026-12-22: "visible as I
+   scroll down") - style.css's html,body{height:100%} shrank the sticky
+   container to one viewport, so the bar rode away with the scroll. */
+html, body {
+  height: auto;
+  min-height: 100%;
+}
+
 .idcol {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  width: 46px;
+  width: 62px;
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.tagadd {
+  width: 100%;
+  font-size: 9px;
+  padding: 2px 4px;
+}
+
+.tags {
+  margin-top: 0;
 }
 .stack {
   display: flex;

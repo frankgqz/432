@@ -154,6 +154,7 @@ function renderRows(): void {
         <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="\u2013" title="the order in the playlist">
         <input type="checkbox" class="sk" data-want="${esc(t.id)}"
           ${t.wanted ? "checked" : ""} title="load into player - the player picks up ticked songs">
+        <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
       </div>
       <div class="stack">
         <div class="namerow">
@@ -174,7 +175,6 @@ function renderRows(): void {
         </div>
         <div class="tags">
           ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
-          <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
         </div>
       </div>
     </div>`;
@@ -642,9 +642,13 @@ function addSong(): void {
       state.tracks.push(t);
       $in("addurl").value = ""; $in("addname").value = ""; $in("addtags").value = "";
       render(); say("added");
-      // adding a youtube song: the official title overwrites the name too
+      // the official title fills an EMPTY name only (Frank 2026-12-22:
+      // "custom names don't survive reshipping") - a typed name is his.
       void fetchTitle(t.link).then((title) => {
-        if (title && t.name !== title) { t.name = title; saveNow(t); render(); }
+        if (!title) return;
+        t.origTitle = title;
+        if (!t.name || t.name === t.link) t.name = title;
+        saveNow(t); render();
       });
     });
 }

@@ -29,7 +29,18 @@ export class Engine {
       const ctx = new AudioContext();
       await SoundTouchNode.register(ctx, processorUrl);
       const master = ctx.createGain();
-      master.connect(ctx.destination);
+      // iOS suspends pure Web Audio when the tab is minimized - a real
+      // <audio> element fed by a media stream keeps the session alive and
+      // grants lock-screen controls (Frank 2026-12-22: "playback with the
+      // tab minimized on phone"). fallback = the plain direct output.
+      const bridge = document.createElement("audio");
+      bridge.setAttribute("playsinline", "");
+      bridge.style.display = "none";
+      const dest = ctx.createMediaStreamDestination();
+      master.connect(dest);
+      bridge.srcObject = dest.stream;
+      document.body.appendChild(bridge);
+      void bridge.play().catch(() => master.connect(ctx.destination));
       const node = new SoundTouchNode({ context: ctx });
       node.connect(master);
       const lane = ctx.createGain();

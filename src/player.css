@@ -36,13 +36,17 @@
 
 #extras {
   display: flex;
-  gap: 8px;
-  justify-content: center;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   max-width: 780px;
   margin: 0 auto;
 }
+
+/* the eq/fade pair rides its own line (Frank 2026-12-22) */
+#extras .knobs { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+#extras .subrow { display: flex; gap: 8px; justify-content: center; }
 
 /* the extras are a top-of-page affair: the bar alone when scrolled */
 #app.stuck #extras {

@@ -255,6 +255,42 @@ export default {
       }
 
       // who am I (+ storage usage) - the page's login state
+      if (url.pathname === "/api/playlists" && req.method === "GET") {
+        const rows = await db.prepare(
+          "SELECT name, ids, saved_at FROM saved WHERE user = ?1 ORDER BY saved_at DESC",
+        ).bind(me.email).all();
+        return json({ playlists: rows.results.map((r) => ({
+          name: r.name, ids: JSON.parse(r.ids || "[]"), savedAt: r.saved_at,
+        })) });
+      }
+      if (url.pathname === "/api/playlists" && req.method === "POST") {
+        const body = await req.json();
+        const name = String(body.name || "").trim();
+        const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        if (!name) return json({ error: "name required" }, 400);
+        await db.prepare(
+          "INSERT INTO saved (user, name, ids, saved_at) VALUES (?1, ?2, ?3, ?4) " +
+            "ON CONFLICT(user, name) DO UPDATE SET ids=?3, saved_at=?4",
+        ).bind(me.email, name, JSON.stringify(ids), new Date().toISOString()).run();
+        return json({ ok: true });
+      }
+      if (url.pathname === "/api/playlists" && req.method === "DELETE") {
+        await db.prepare("DELETE FROM saved WHERE user = ?1 AND name = ?2")
+          .bind(me.email, url.searchParams.get("name") || "").run();
+        return json({ ok: true });
+      }
+      if (url.pathname === "/api/playlists/apply" && req.method === "POST") {
+        const body = await req.json();
+        const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        await db.prepare("DELETE FROM playlist WHERE user = ?1").bind(me.email).run();
+        for (const id of ids) {
+          await db.prepare(
+            "INSERT INTO playlist (user, id, wanted) VALUES (?1, ?2, 1) " +
+              "ON CONFLICT(user, id) DO UPDATE SET wanted=1",
+          ).bind(me.email, id).run();
+        }
+        return json({ ok: true });
+      }
       if (url.pathname === "/api/me" && req.method === "GET") {
         const used = await db.prepare(
           "SELECT COALESCE(SUM(bytes + CASE WHEN bytes = 0 THEN secs * 20500 ELSE 0 END), 0) AS b FROM tracks WHERE owner = ?1",

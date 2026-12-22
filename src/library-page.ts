@@ -176,10 +176,15 @@ function renderRows(): void {
         </div>
         <div class="brow">
           ${badgeFor(t)}
-          ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
-          ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
-          ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
-          <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
+          <div class="menuwrap">
+            <button class="badge menu" data-menu="${esc(t.id)}" title="more actions">▾</button>
+            <div class="menu">
+              ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
+              ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
+              ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
+              <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
+            </div>
+          </div>
         </div>
         <div class="tags">
           ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
@@ -472,6 +477,9 @@ function moveTo(t: Track, to: number): void {
 // ---------- events ----------
 document.addEventListener("click", (e) => {
   const el = e.target as HTMLElement;
+  if (!el.closest(".menuwrap")) {
+    document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+  }
   const th = el.closest(".thumb") as HTMLElement | null;
   if (th) {
     if (longFired) { longFired = false; return; }
@@ -506,6 +514,13 @@ document.addEventListener("click", (e) => {
     state.mode = d.mode as "all" | "importing" | "skipped";
     document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b === el));
     renderRows();
+    return;
+  }
+  if (d.menu !== undefined) {
+    const wrap = el.closest(".menuwrap") as HTMLElement | null;
+    const was = wrap ? wrap.classList.contains("open") : false;
+    document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+    if (wrap && !was) wrap.classList.add("open");
     return;
   }
   if (d.play !== undefined) {
@@ -723,6 +738,61 @@ function unlock(): void {
   void boot();
 }
 
+// saved playlists (Frank 2026-12-22: "let's do a save playlist feature")
+// - named snapshots of the ticked selection, stored per user in d1
+const savedSel = $("savedsel") as HTMLSelectElement;
+async function loadSaved(): Promise<void> {
+  try {
+    const data = await api("/api/playlists");
+    const cur = savedSel.value;
+    savedSel.innerHTML = `<option value="">saved playlists…</option>` +
+      (data.playlists || []).map((p: { name: string }) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
+    savedSel.value = cur;
+  } catch { /* not unlocked yet */ }
+}
+$("savebtn").onclick = () => {
+  const name = (prompt("playlist name") || "").trim();
+  if (!name) return;
+  const ids = state.tracks.filter((t) => t.wanted).map((t) => t.id);
+  void api("/api/playlists", { method: "POST", body: JSON.stringify({ name, ids }) })
+    .then(() => { void loadSaved(); say("playlist saved"); });
+};
+savedSel.onchange = () => {
+  const name = savedSel.value;
+  if (!name) return;
+  void api("/api/playlists").then((data) => {
+    const p = (data.playlists || []).find((x: { name: string }) => x.name === name);
+    if (!p) return;
+    void api("/api/playlists/apply", { method: "POST", body: JSON.stringify({ ids: p.ids }) })
+      .then(() => { void boot(); say("playlist loaded"); });
+  });
+};
+$("savedel").onclick = () => {
+  const name = savedSel.value;
+  if (!name || !confirm(`drop the saved playlist "${name}"?`)) return;
+  void api(`/api/playlists?name=${encodeURIComponent(name)}`, { method: "DELETE" })
+    .then(() => { savedSel.value = ""; void loadSaved(); say("playlist dropped"); });
+};
+void loadSaved();
+
+// direction-aware chrome on mobile (Frank 2026-12-22): scrolling up shows
+// the player header, scrolling down shows the footer - the other tucks
+// away while the scroll keeps moving that way
+let lastY = window.scrollY;
+let ticking = false;
+window.addEventListener("scroll", () => {
+  if (ticking) return;
+  ticking = true;
+  requestAnimationFrame(() => {
+    ticking = false;
+    const y = window.scrollY;
+    if (Math.abs(y - lastY) < 8) return;
+    document.body.classList.toggle("dir-up", y < lastY);
+    document.body.classList.toggle("dir-down", y > lastY);
+    lastY = y;
+  });
+}, { passive: true });
+
 async function boot(): Promise<void> {
   try {
     const data = await api("/api/library");
@@ -730,6 +800,7 @@ async function boot(): Promise<void> {
     state.vocab = data.vocab;
     $("unlockbar").hidden = true;
     render();
+    void loadSaved();
     say("loaded");
     void api("/api/me").then((m) => {
       const who = $("who");

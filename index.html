@@ -35,18 +35,22 @@
         </div>
       </div>
       <div id="extras">
-        <div class="knob">
-          <button id="keyDown" class="step">−</button>
-          <div class="readout"><span class="micro">KEY</span><span id="keyVal">0</span><span id="keyName"></span></div>
-          <button id="keyUp" class="step">+</button>
+        <div class="knobs">
+          <div class="knob">
+            <button id="keyDown" class="step">−</button>
+            <div class="readout"><span class="micro">KEY</span><span id="keyVal">0</span><span id="keyName"></span></div>
+            <button id="keyUp" class="step">+</button>
+          </div>
+          <div class="knob">
+            <button id="bpmDown" class="step">−</button>
+            <div class="readout"><span class="micro">BPM</span><span id="bpmVal">100%</span></div>
+            <button id="bpmUp" class="step">+</button>
+          </div>
         </div>
-        <div class="knob">
-          <button id="bpmDown" class="step">−</button>
-          <div class="readout"><span class="micro">BPM</span><span id="bpmVal">100%</span></div>
-          <button id="bpmUp" class="step">+</button>
+        <div class="subrow">
+          <button id="eqBtn" class="step" title="tone: flat / bass / treble">eq · flat</button>
+          <button id="fadeBtn" class="step" title="end-of-song fade on/off">fade · on</button>
         </div>
-        <button id="eqBtn" class="step" title="tone: flat / bass / treble">eq · flat</button>
-        <button id="fadeBtn" class="step" title="end-of-song fade on/off">fade · on</button>
       </div>
     </div>
 
@@ -100,8 +104,11 @@
 
       <div id="playbar">
         <span id="playcount"></span>
-        <button id="shelfsync">↓ shelf</button>
-        <button id="sendplayer">play the playlist</button>
+        <select id="savedsel" title="load a saved playlist"><option value="">saved playlists…</option></select>
+        <button id="savedel" title="delete the selected saved playlist">×</button>
+        <button id="savebtn" title="save the current selection as a playlist">save playlist</button>
+        <button id="shelfsync" title="re-sync the songs from the server">sync songs</button>
+        <button id="sendplayer">play playlist</button>
       </div>
     </div>
     <script type="module" src="/src/library-page.ts"></script>

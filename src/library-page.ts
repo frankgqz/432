@@ -167,22 +167,22 @@ function renderRows(): void {
             ${thumb
               ? `<img class="thumb${t.status === "shipped" ? "" : " notready"}" src="${esc(thumb)}" alt="" loading="lazy" title="tap to play">`
               : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
-            <div class="brow">${tunBadge(t)}<span class="dur">${t.secs ? mmss(t.secs) : ""}</span></div>
+            <div class="brow">${metaPill(t)}</div>
           </div>
           <div class="cell">
             <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
             <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
-          </div>
-        </div>
-        <div class="brow">
-          ${badgeFor(t)}
-          <div class="menuwrap">
-            <button class="badge menu" data-menu="${esc(t.id)}" title="more actions">▾</button>
-            <div class="menu">
-              ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
-              ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
-              ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
-              <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
+            <div class="brow">
+              ${badgeFor(t)}
+              <div class="menuwrap">
+                <button class="badge menu" data-menu="${esc(t.id)}" title="more actions">▾</button>
+                <div class="menu">
+                  ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
+                  ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
+                  ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
+                  <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -212,21 +212,21 @@ function renderBar(): void {
   const el = $("playcount");
   if (!el) return;
   el.textContent = sel.length
-    ? `playlist · ${sel.length} selected` + (ready.length < sel.length ? ` · ${ready.length} ready` : "")
-    : "nothing selected - tick load to build the playlist";
+    ? `${sel.length} selected ${ready.length} ready`
+    : "0 selected";
 }
 
-function tunBadge(t: Track): string {
-  // the download's votes live on the row now; the device cache is the
-  // backfill for rows shipped before the votes existed
+function metaPill(t: Track): string {
+  // one pill under the art (Frank: "time and 440 F 258 - same font, inside
+  // same pill") - duration · tuning · key · bpm
   const v = tuningBy.get(t.file || t.name + ".mp3");
   const cents = t.tuningCents ?? v?.cents;
   const confidence = t.tuningConfidence ?? v?.confidence;
   const key = t.key ?? v?.key;
   const bpm = t.bpm ?? v?.bpm;
   const label = tuningLabel(confidence != null ? { cents: cents ?? 0, confidence } : undefined);
-  const extra = [key || "", bpm ? String(bpm) : ""].filter(Boolean).join(" · ");
-  return `<span class="badge tun${label === "432" ? " hot" : ""}">${label}${extra ? " · " + esc(extra) : ""}</span>`;
+  const parts = [t.secs ? mmss(t.secs) : "", label, key || "", bpm ? String(bpm) : ""].filter(Boolean);
+  return `<span class="badge tun${label === "432" ? " hot" : ""}">${parts.map(esc).join(" · ")}</span>`;
 }
 
 $("sendplayer").onclick = () => playPlaylist();
@@ -245,6 +245,15 @@ $("play").addEventListener("click", () => {
   }
 });
 $("shelfsync").onclick = () => void syncFromShelf();
+
+// the url box selects its own text on focus (Frank: "auto selects the url
+// for copy or replacement" - replacing it and pressing enter re-downloads)
+const selectUrl = (e: Event) => {
+  const el = e.target as HTMLInputElement | null;
+  if (el && el.classList && el.classList.contains("u")) el.select();
+};
+document.addEventListener("focusin", selectUrl);
+document.addEventListener("click", selectUrl);
 
 // ---------- the player bridge ----------
 // photo tap = play (and join the playlist); a photo of a song that is not on

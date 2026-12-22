@@ -74,9 +74,14 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 62px;
-  gap: 11px;
+  width: 46px;
+  gap: 5px;
   flex-shrink: 0;
+}
+/* the tick is the phone's biggest target (Frank: "checkbox can be slightly bigger") */
+.sk {
+  width: 17px;
+  height: 17px;
 }
 
 .tagadd {
@@ -224,11 +229,10 @@ html, body {
 /* the photo is the play button; not-downloaded = greyscale (Frank: "photo
    more greyscale") and tapping it requests the download instead */
 .thumb { cursor: pointer; }
-/* direction-aware chrome, mobile (Frank 2026-12-22): the header rides
-   with up-scrolls, the footer with down-scrolls */
+/* the header stays put at every scroll (Frank 2026-12-24: "shown all the
+   time"); only the footer tucks away on up-scrolls */
 @media (max-width: 560px) {
-  #app, #playbar { transition: transform 0.22s ease; }
-  body.dir-down #app { transform: translateY(-102%); }
+  #playbar { transition: transform 0.22s ease; }
   body.dir-up #playbar { transform: translateY(102%); }
 }
 .thumb.notready { filter: grayscale(1) brightness(.72); opacity: .8; }

@@ -147,7 +147,10 @@ function prev(): void {
 engine.onEnded = next;
 
 function fmtKey(): string { return engine.keySemis > 0 ? "+" + engine.keySemis : String(engine.keySemis); }
-function fmtBpm(): string { return Math.round(engine.tempo * 100) + "%"; }
+function fmtBpm(): string {
+  // 1/16 steps (Frank 2026-12-22): 93.75% / 100% / 106.25% / 112.5% ...
+  return String(Math.round(engine.tempo * 1600) / 16) + "%";
+}
 
 // the sounding key after the KEY knob (Frank 2026-12-22: "say the actual key")
 let curKey = "";
@@ -200,8 +203,15 @@ export function initPlayer(): void {
   };
   $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); paintKey(); };
   $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); paintKey(); };
-  $("bpmUp").onclick = () => { engine.setTempo(engine.tempo + 0.05); $("bpmVal").textContent = fmtBpm(); };
-  $("bpmDown").onclick = () => { engine.setTempo(engine.tempo - 0.05); $("bpmVal").textContent = fmtBpm(); };
+  $("bpmUp").onclick = () => { engine.setTempo(engine.tempo + 0.0625); $("bpmVal").textContent = fmtBpm(); };
+  $("bpmDown").onclick = () => { engine.setTempo(engine.tempo - 0.0625); $("bpmVal").textContent = fmtBpm(); };
+  // the tone: neutral / bass-heavy / treble-heavy (Frank 2026-12-22)
+  const eqModes = ["flat", "bass", "treble"] as const;
+  $("eqBtn").onclick = () => {
+    const i = (eqModes.indexOf(engine.eqMode) + 1) % eqModes.length;
+    engine.setEq(eqModes[i]);
+    $("eqBtn").textContent = "eq · " + eqModes[i];
+  };
   $("play").onclick = () => {
     if (index < 0 && items.length) { void playItem(items, 0); return; }
     if (engine.playing) { engine.pause(); } else { engine.play(); }

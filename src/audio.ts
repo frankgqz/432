@@ -41,6 +41,9 @@ export class Engine {
   private lane: GainNode | null = null;
   private trackGain: GainNode | null = null; // loudnorm: one static gain per track
   private node: SoundTouchNode | null = null;
+  private endGain: GainNode | null = null; // the end-of-song fade (below)
+  private low: BiquadFilterNode | null = null; // the tone: bass side
+  private high: BiquadFilterNode | null = null; // the tone: treble side
   private el: HTMLAudioElement | null = null; // the song, as a media element
   private srcNode: MediaElementAudioSourceNode | null = null;
   private keep: HTMLAudioElement | null = null; // the silent keepalive (below)
@@ -54,6 +57,7 @@ export class Engine {
   playing = false;
   keySemis = 0;
   is432 = true;
+  eqMode: "flat" | "bass" | "treble" = "flat";
   trackCents: number | null = null; // the source's detected tuning (null = assume 440)
   tempo = 1;
   onEnded: (() => void) | null = null;
@@ -65,16 +69,31 @@ export class Engine {
       const master = ctx.createGain();
       master.connect(ctx.destination);
       const node = new SoundTouchNode({ context: ctx });
-      node.connect(master);
+      // the tone (Frank 2026-12-22: "neutral, bass or treble heavy") - two
+      // shelves after the pitch/tempo work, so the knob hears the same tilt
+      const low = ctx.createBiquadFilter();
+      low.type = "lowshelf";
+      low.frequency.value = 250;
+      const high = ctx.createBiquadFilter();
+      high.type = "highshelf";
+      high.frequency.value = 3200;
+      node.connect(low);
+      low.connect(high);
+      high.connect(master);
       const lane = ctx.createGain();
       const trackGain = ctx.createGain();
+      const endGain = ctx.createGain();
       lane.connect(trackGain);
-      trackGain.connect(node);
+      trackGain.connect(endGain);
+      endGain.connect(node);
       this.ctx = ctx;
       this.master = master;
       this.node = node;
       this.lane = lane;
       this.trackGain = trackGain;
+      this.endGain = endGain;
+      this.low = low;
+      this.high = high;
       this.attachEl();
       this.attachKeepalive();
     }
@@ -99,6 +118,7 @@ export class Engine {
       if (this.playing && this.el && this.el.src && this.el.paused && !this.el.ended) {
         void this.el.play().catch(() => {});
       }
+      this.tickFade();
     };
     this.keep = keep;
   }
@@ -208,6 +228,7 @@ export class Engine {
     });
     this.playing = true;
     this.applyTuning();
+    this.tickFade();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
     if (this.keep) void this.keep.play().catch(() => {});
     if (!this.healTimer) {
@@ -227,6 +248,12 @@ export class Engine {
       this.el.pause();
     }
     this.playing = false;
+    // a paused song must not run its armed end-fade on wall-clock time
+    if (this.endGain && this.ctx) {
+      const g = this.endGain.gain;
+      g.cancelScheduledValues(this.ctx.currentTime);
+      g.setValueAtTime(1, this.ctx.currentTime);
+    }
     // the keepalive keeps running even here - the swap's own pause() lands
     // right in the handoff window the keepalive exists to protect
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
@@ -235,6 +262,7 @@ export class Engine {
   seek(sec: number): void {
     this.offset = Math.max(0, Math.min(sec, this.duration));
     if (this.el) this.el.currentTime = this.offset;
+    this.tickFade();
     if (this.playing) {
       void this.el?.play().catch(() => {
         /* blocked: the next tap retries */
@@ -265,8 +293,10 @@ export class Engine {
 
   setKey(semis: number): void { this.keySemis = Math.max(-12, Math.min(12, semis)); this.applyTuning(); }
   setTempo(t: number): void {
-    this.tempo = Math.max(0.75, Math.min(1.5, t));
+    // 1/16 steps (Frank 2026-12-22: "6.25% up and down from 100%")
+    this.tempo = Math.round(Math.max(0.75, Math.min(1.5, t)) * 16) / 16;
     this.applyTuning();
+    this.tickFade();
   }
   setTrackCents(c: number | null): void { this.trackCents = c; this.applyTuning(); }
 
@@ -280,4 +310,40 @@ export class Engine {
     this.trackGain.gain.value = Math.pow(10, db / 20);
   }
   set432(on: boolean): void { this.is432 = on; this.applyTuning(); }
+
+  // the tone knob: flat / bass / treble
+  setEq(mode: "flat" | "bass" | "treble"): void {
+    this.eqMode = mode;
+    if (!this.low || !this.high || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.low.gain.setTargetAtTime(mode === "bass" ? 6 : mode === "treble" ? -2 : 0, t, 0.05);
+    this.high.gain.setTargetAtTime(mode === "treble" ? 6 : mode === "bass" ? -2 : 0, t, 0.05);
+  }
+
+  // the end-of-song fade (Frank 2026-12-22: "fade out in between songs").
+  // the tail ramp is SCHEDULED on the audio thread - ramps survive background
+  // tabs where timers and rAF don't (tonight's own lesson). the swap's fade-in
+  // lifts the next song.
+  static readonly FADE_OUT = 4;
+  tickFade(): void {
+    if (!this.ctx || !this.endGain || !this.el || !this.el.src) return;
+    const d = this.duration;
+    const p = this.position;
+    if (!d || !isFinite(d) || d <= 0) return;
+    const wall = Math.max(0, (d - p) / Math.max(0.5, this.tempo));
+    const t = this.ctx.currentTime;
+    const g = this.endGain.gain;
+    if (wall > Engine.FADE_OUT + 0.75) {
+      // outside the window: lay the tail ramp down, untouched until needed
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(1, t);
+      g.setValueAtTime(1, t + wall - Engine.FADE_OUT);
+      g.linearRampToValueAtTime(0.0001, t + wall);
+    } else {
+      // inside the window (or a seek landed here): fade over what is left
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(Math.max(0.0001, Math.min(1, wall / Engine.FADE_OUT)), t);
+      g.linearRampToValueAtTime(0.0001, t + wall);
+    }
+  }
 }

@@ -167,28 +167,28 @@ function renderRows(): void {
             ${thumb
               ? `<img class="thumb${t.status === "shipped" ? "" : " notready"}" src="${esc(thumb)}" alt="" loading="lazy" title="tap to play">`
               : `<div class="thumb noimg${t.status === "shipped" ? "" : " notready"}">no art</div>`}
-            <div class="brow">${metaPill(t)}</div>
           </div>
           <div class="cell">
             <input class="nm" data-name="${esc(t.id)}" value="${esc(t.name)}">
             <input class="u" data-link="${esc(t.id)}" value="${esc(t.link)}" title="the song url (any youtube form resolves on enter)">
-            <div class="brow">
-              ${badgeFor(t)}
-              <div class="menuwrap">
-                <button class="badge menu" data-menu="${esc(t.id)}" title="more actions">▾</button>
-                <div class="menu">
-                  ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
-                  ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
-                  ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
-                  <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
-                </div>
-              </div>
+          </div>
+        </div>
+        <div class="brow statusline">
+          ${metaPill(t)}
+          ${badgeFor(t)}
+          <div class="menuwrap">
+            <button class="badge caret" data-menu="${esc(t.id)}" title="more actions">▾</button>
+            <div class="menu">
+              ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
+              ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
+              ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
+              <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
             </div>
           </div>
         </div>
         <div class="tags">
-          ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
           <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
+          ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
         </div>
       </div>
     </div>`;
@@ -244,8 +244,6 @@ $("play").addEventListener("click", () => {
     void playPlaylist().finally(() => { starting = false; });
   }
 });
-$("shelfsync").onclick = () => void syncFromShelf();
-
 // the url box selects its own text on focus (Frank: "auto selects the url
 // for copy or replacement" - replacing it and pressing enter re-downloads)
 const selectUrl = (e: Event) => {
@@ -359,27 +357,6 @@ function playPlaylist(): Promise<void> {
   if (!list.length) { say("nothing ready yet - tick load and download first"); return Promise.resolve(); }
   say("loading...");
   return playItem(list, 0).then(() => say("")).catch(() => say("could not load that song"));
-}
-
-async function syncFromShelf(): Promise<void> {
-  // the offline lane: every ready playlist song onto this device
-  const tok = localStorage.getItem(TK) || "";
-  if (!tok) return;
-  try {
-    await loadCache();
-    const list = state.tracks
-      .filter((t) => t.wanted && t.status === "shipped")
-      .map((t) => t.file || t.name + ".mp3")
-      .filter((fname) => !cacheBy.has(fname));
-    if (!list.length) return;
-    let done = 0;
-    for (const fname of list) {
-      say(`loading ${done + 1}/${list.length} to this device`);
-      try { await ensureAudio(fname); done++; } catch { /* one bad file is not the whole sync */ }
-    }
-    say(done ? `${done} songs cached for offline` : "");
-    render();
-  } catch { /* offline */ }
 }
 
 // ---------- persistence ----------
@@ -825,8 +802,7 @@ async function boot(): Promise<void> {
     render(); // the cache-aware badges
     // warm the first playlist track so the play button answers at once
     const first = playlistItems()[0];
-    if (first) void first.load().catch(() => { /* syncFromShelf retries */ });
-    void syncFromShelf(); // the offline lane keeps the device warm
+    if (first) void first.load().catch(() => { /* the play tap retries */ });
   } catch {
     $("unlockbar").hidden = false;
   }

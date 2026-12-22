@@ -188,7 +188,9 @@ function renderRows(): void {
         </div>
         <div class="tags">
           <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
-          ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
+          <div class="tagrow">
+            ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
+          </div>
         </div>
       </div>
     </div>`;
@@ -225,7 +227,7 @@ function metaPill(t: Track): string {
   const key = t.key ?? v?.key;
   const bpm = t.bpm ?? v?.bpm;
   const label = tuningLabel(confidence != null ? { cents: cents ?? 0, confidence } : undefined);
-  const parts = [t.secs ? mmss(t.secs) : "", label, key || "", bpm ? String(bpm) : ""].filter(Boolean);
+  const parts = [t.secs ? mmss(t.secs) : "", key || "", bpm ? String(bpm) : "", label].filter(Boolean);
   return `<span class="badge tun${label === "432" ? " hot" : ""}">${parts.map(esc).join(" · ")}</span>`;
 }
 

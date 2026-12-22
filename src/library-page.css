@@ -78,21 +78,27 @@ html, body {
   gap: 5px;
   flex-shrink: 0;
 }
-/* the tick is the phone's biggest target (Frank: "checkbox can be slightly bigger") */
-.sk {
-  width: 17px;
-  height: 17px;
-}
 
 .tagadd {
-  width: 74px;
-  flex-shrink: 0;
-  font-size: 9px;
-  padding: 2px 4px;
+  width: 100%;
+  font-size: 10px;
+  padding: 3px 4px;
 }
 
+/* +tag sits in the art column; the tags line up with the title/url
+   (Frank 2026-12-24) - same 86px track as the namerow */
 .tags {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 3px;
+  align-items: center;
   margin-top: 0;
+}
+.tagrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .stack {
   display: flex;
@@ -194,7 +200,9 @@ html, body {
 .cell .u { font-size: 12px; padding: 3px 6px; }
 .prov { font-size: 10px; color: #6b6b78; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prov a { color: #4a7fb5; text-decoration: none; }
-.sk { width: 15px; height: 15px; accent-color: #8b4a4a; margin: 0 auto; cursor: pointer; }
+/* the tick is the phone's biggest target (Frank: "bigger and spaced
+   slightly down from the number so it's easier to click") */
+.sk { width: 20px; height: 20px; accent-color: #8b4a4a; margin: 5px auto 0; cursor: pointer; }
 .badge {
   font-size: 10px; border: 1px solid #2a2a33; border-radius: 999px;
   padding: 1px 8px; color: #6b6b78; cursor: pointer; white-space: nowrap;

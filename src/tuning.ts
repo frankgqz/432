@@ -228,20 +228,67 @@ export function analyzeTempo(samples: Float32Array, sampleRate: number): number 
     if (i >= win) run -= flux[i - win];
     hp[i] = flux[i] - run / Math.min(i + 1, win);
   }
-  const rate = sampleRate / hop;                    // envelope samples per second
-  const minLag = Math.max(2, Math.floor(rate * 60 / 180));
-  const maxLag = Math.ceil(rate * 60 / 60);
-  let bestBpm = 0, bestScore = -1;
-  for (let lag = minLag; lag <= maxLag && lag < n / 2; lag++) {
-    let sum = 0;
-    for (let i = 0; i + lag < n; i++) sum += hp[i] * hp[i + lag];
-    sum /= (n - lag);
-    const bpm = (60 * rate) / lag;
-    const pref = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.7, 2)); // the 120 feel
-    const score = sum * pref;
-    if (score > bestScore) { bestScore = score; bestBpm = bpm; }
+  const rate = sampleRate / hop; // envelope samples per second
+  // whole-song scan in windows, then a vote (Frank 2026-12-22: "do they
+  // scan the whole song? nuvole bianche is more like 50-60 bpm") - one
+  // global correlation smears across drift and sections.
+  const seg = (lag: number, w: number, len: number): number => {
+    let s = 0;
+    const end = Math.min(w + len, n);
+    for (let i = w; i + lag < end; i++) s += hp[i] * hp[i + lag];
+    return s / Math.max(1, end - w - lag);
+  };
+  // metrical consensus, tried and REJECTED on the synth ground truth: crediting
+  // a candidate with its subdivisions' peaks makes every slow double win
+  // (dance 128 read 64). raw amplitude-paired correlation separates the
+  // ballad's slow accent (1.0 x 1.0 pairs at 60, 1.0 x 0.15 at 120) and only
+  // the weak prior breaks the dance's genuine 64/128 symmetry - which is the
+  // right place for that decision. the 120 prior is weak now (sigma 1.2); at
+  // sigma 0.7 it was exactly the 2x bias Frank felt.
+  const lagScore = (lag: number, w: number, len: number): number => seg(lag, w, len);
+  const minLag = Math.max(2, Math.floor(rate * 60 / 210));
+  const maxLag = Math.ceil(rate * 60 / 40);
+  const bestIn = (w: number, len: number): number => {
+    let bestBpm = 0, bestScore = -1;
+    for (let lag = minLag; lag <= maxLag && lag < len / 2; lag++) {
+      const bpm = (60 * rate) / lag;
+      const pref = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 110) / 1.2, 2));
+      const score = lagScore(lag, w, len) * pref;
+      if (score > bestScore) { bestScore = score; bestBpm = bpm; }
+    }
+    return bestBpm;
+  };
+  const wLen = Math.min(n, Math.max(512, Math.round(30 * rate))); // ~30s windows
+  const votes: number[] = [];
+  for (let w = 0; w + wLen <= n; w += Math.floor(wLen / 2)) {
+    const bpm = bestIn(w, wLen);
+    if (bpm > 0) votes.push(bpm);
   }
-  return bestBpm ? Math.round(bestBpm) : 0;
+  if (!votes.length) {
+    const bpm = bestIn(0, n);
+    return bpm ? Math.round(bpm) : 0;
+  }
+  // octave-align every vote to the first, then take the median
+  const ref = votes[0];
+  const aligned = votes.map((b) => {
+    let x = b;
+    while (x < ref * 0.75) x *= 2;
+    while (x > ref * 1.5) x /= 2;
+    return x;
+  });
+  aligned.sort((a, b) => a - b);
+  return Math.round(aligned[aligned.length >> 1]);
+}
+
+export function transposeKey(key: string, semis: number): string {
+  // the sounding key after the KEY knob (Frank 2026-12-22: "say the actual key")
+  if (!key) return "";
+  const minor = key.endsWith("m");
+  const base = minor ? key.slice(0, -1) : key;
+  const idx = KEY_NAMES.indexOf(base);
+  if (idx < 0) return key;
+  const shift = ((semis % 12) + 12) % 12;
+  return KEY_NAMES[(idx + shift) % 12] + (minor ? "m" : "");
 }
 
 function monoOf(buffer: AudioBuffer): Float32Array {

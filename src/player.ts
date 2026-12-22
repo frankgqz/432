@@ -3,7 +3,7 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
-import { analyzeTuningFromBuffer, analyzeKeyFromBuffer, analyzeTempoFromBuffer } from "./tuning";
+import { analyzeTuningFromBuffer, analyzeKeyFromBuffer, analyzeTempoFromBuffer, transposeKey } from "./tuning";
 import { analyzeLufsFromBuffer } from "./loudness";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
 
@@ -89,6 +89,8 @@ async function start(i: number): Promise<void> {
     } catch { /* raw loudness */ }
   }
   healHook?.(it.name, info);
+  curKey = info.key || "";
+  paintKey();
   $("title").textContent = it.title;
   setMedia();
 }
@@ -116,6 +118,13 @@ engine.onEnded = next;
 function fmtKey(): string { return engine.keySemis > 0 ? "+" + engine.keySemis : String(engine.keySemis); }
 function fmtBpm(): string { return Math.round(engine.tempo * 100) + "%"; }
 
+// the sounding key after the KEY knob (Frank 2026-12-22: "say the actual key")
+let curKey = "";
+function paintKey(): void {
+  const kn = document.getElementById("keyName");
+  if (kn) kn.textContent = transposeKey(curKey, engine.keySemis);
+}
+
 function setMedia(): void {
   if (!("mediaSession" in navigator) || index < 0) return;
   navigator.mediaSession.metadata = new MediaMetadata({ title: items[index].title, artist: "432" });
@@ -133,13 +142,21 @@ function fmtTime(s: number): string {
 }
 
 export function initPlayer(): void {
+  // the bar stays; the extras row (key/bpm) is a top-of-page affair
+  // (Frank 2026-12-22: "when scrolled to the top there will be additional switches")
+  const onScroll = () => {
+    const app = document.getElementById("app");
+    if (app) app.classList.toggle("stuck", window.scrollY > 12);
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
   $("t432").onclick = () => {
     const on = $("t432").getAttribute("aria-pressed") !== "true";
     $("t432").setAttribute("aria-pressed", String(on));
     engine.set432(on);
   };
-  $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); };
-  $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); };
+  $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); paintKey(); };
+  $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); paintKey(); };
   $("bpmUp").onclick = () => { engine.setTempo(engine.tempo + 0.05); $("bpmVal").textContent = fmtBpm(); };
   $("bpmDown").onclick = () => { engine.setTempo(engine.tempo - 0.05); $("bpmVal").textContent = fmtBpm(); };
   $("play").onclick = () => {

@@ -11,21 +11,25 @@
     <link rel="stylesheet" href="/src/player.css" />
   </head>
   <body>
-    <div id="lib">
-      <!-- the player (the top of the page) -->
-      <div id="app">
-      <button id="t432" class="hero" aria-pressed="true">432</button>
-
-      <div id="now">
-        <div id="title">nothing playing</div>
-        <div id="bar"><div id="fill"></div></div>
-        <div id="times"><span id="elapsed">0:00</span><span id="left">−0:00</span></div>
+    <!-- the player: a full-width bar; the extras row is a top-of-page affair -->
+    <div id="app">
+      <div id="bar-row">
+        <button id="t432" class="hero" aria-pressed="true">432</button>
+        <div id="now">
+          <div id="title">nothing playing</div>
+          <div id="bar"><div id="fill"></div></div>
+          <div id="times"><span id="elapsed">0:00</span><span id="left">−0:00</span></div>
+        </div>
+        <div class="transport">
+          <button id="prev" class="tbtn" aria-label="previous">&#9198;</button>
+          <button id="play" class="tbtn big" aria-label="play/pause">&#9654;</button>
+          <button id="next" class="tbtn" aria-label="next">&#9197;</button>
+        </div>
       </div>
-
-      <div class="knobs">
+      <div id="extras">
         <div class="knob">
           <button id="keyDown" class="step">−</button>
-          <div class="readout"><span class="micro">KEY</span><span id="keyVal">0</span></div>
+          <div class="readout"><span class="micro">KEY</span><span id="keyVal">0</span><span id="keyName"></span></div>
           <button id="keyUp" class="step">+</button>
         </div>
         <div class="knob">
@@ -34,14 +38,9 @@
           <button id="bpmUp" class="step">+</button>
         </div>
       </div>
+    </div>
 
-      <div class="transport">
-        <button id="prev" class="tbtn" aria-label="previous">&#9198;</button>
-        <button id="play" class="tbtn big" aria-label="play/pause">&#9654;</button>
-        <button id="next" class="tbtn" aria-label="next">&#9197;</button>
-      </div>
-
-      </div>
+    <div id="lib">
 
       <!-- the library -->
       <header id="top">

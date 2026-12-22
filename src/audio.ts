@@ -4,6 +4,11 @@ import processorUrl from "@soundtouchjs/audio-worklet/processor?url";
 // The engine (Frank 2026-11-18): time-stretch from day one — pitch and tempo
 // travel independently. 432 = the pitch side (A=432 ≈ −31.77 cents), ±bpm =
 // the tempo side (source rate + node rate move together = pitch compensated).
+//
+// 2026-12-22: the sound flows through a REAL media element carrying the song
+// file itself — the MediaStream bridge froze a few seconds after the phone
+// minimized the app ("plays for a few seconds then stops"): browsers keep
+// media elements alive in the background but freeze stream-fed pages.
 const CENTS_432 = -31.766;
 
 export class Engine {
@@ -12,9 +17,9 @@ export class Engine {
   private lane: GainNode | null = null;
   private trackGain: GainNode | null = null; // loudnorm: one static gain per track
   private node: SoundTouchNode | null = null;
-  private src: AudioBufferSourceNode | null = null;
-  private buffer: AudioBuffer | null = null;
-  private startedAt = 0;
+  private el: HTMLAudioElement | null = null; // the song, as a media element
+  private buffer: AudioBuffer | null = null; // the decode, for the tuning vote
+  private objUrl: string | null = null;
 
   offset = 0;
   playing = false;
@@ -29,25 +34,33 @@ export class Engine {
       const ctx = new AudioContext();
       await SoundTouchNode.register(ctx, processorUrl);
       const master = ctx.createGain();
-      // iOS suspends pure Web Audio when the tab is minimized - a real
-      // <audio> element fed by a media stream keeps the session alive and
-      // grants lock-screen controls (Frank 2026-12-22: "playback with the
-      // tab minimized on phone"). fallback = the plain direct output.
-      const bridge = document.createElement("audio");
-      bridge.setAttribute("playsinline", "");
-      bridge.style.display = "none";
-      const dest = ctx.createMediaStreamDestination();
-      master.connect(dest);
-      bridge.srcObject = dest.stream;
-      document.body.appendChild(bridge);
-      void bridge.play().catch(() => master.connect(ctx.destination));
+      master.connect(ctx.destination);
+      const el = document.createElement("audio");
+      el.setAttribute("playsinline", "");
+      el.preload = "auto";
+      el.style.display = "none";
+      // the element's rate must shift pitch like a raw source (the tempo
+      // compensation downstream assumes it)
+      el.preservesPitch = false;
+      (el as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
+      document.body.appendChild(el);
+      const src = ctx.createMediaElementSource(el);
       const node = new SoundTouchNode({ context: ctx });
       node.connect(master);
       const lane = ctx.createGain();
       const trackGain = ctx.createGain();
       lane.connect(trackGain);
       trackGain.connect(node);
-      this.ctx = ctx; this.master = master; this.node = node; this.lane = lane; this.trackGain = trackGain;
+      src.connect(lane);
+      el.onended = () => {
+        if (this.playing) this.onEnded?.();
+      };
+      this.ctx = ctx;
+      this.master = master;
+      this.node = node;
+      this.lane = lane;
+      this.trackGain = trackGain;
+      this.el = el;
     }
     if (this.ctx.state === "suspended") await this.ctx.resume();
   }
@@ -55,18 +68,22 @@ export class Engine {
   async load(blob: Blob): Promise<void> {
     await this.ensure();
     this.buffer = await this.ctx!.decodeAudioData(await blob.arrayBuffer());
+    if (this.objUrl) URL.revokeObjectURL(this.objUrl);
+    this.objUrl = URL.createObjectURL(blob);
+    this.el!.src = this.objUrl;
     this.offset = 0;
   }
 
   // warm the audio path inside a user gesture (Frank 2026-12-22, android:
-  // the bridge's play() was losing the gesture race and falling back to raw
-  // Web Audio, which the screen lock suspends). once the media element has
-  // played once it stays unlocked.
+  // once the media element has played once it stays unlocked).
   async unlock(): Promise<void> {
     await this.ensure();
   }
 
-  get duration(): number { return this.buffer?.duration ?? 0; }
+  get duration(): number {
+    const d = this.el?.duration;
+    return d && isFinite(d) ? d : this.buffer?.duration ?? 0;
+  }
 
   // the decoded buffer, for the tuning vote at play time
   bufferForAnalysis(): AudioBuffer {
@@ -75,9 +92,8 @@ export class Engine {
   }
 
   get position(): number {
-    if (!this.ctx || !this.buffer) return 0;
-    const wall = this.playing ? this.ctx.currentTime - this.startedAt : 0;
-    return Math.min(this.offset + wall * this.tempo, this.duration);
+    if (!this.el || !this.buffer) return 0;
+    return this.playing ? Math.min(this.el.currentTime, this.duration) : this.offset;
   }
 
   private applyTuning(): void {
@@ -87,43 +103,37 @@ export class Engine {
     const cents = this.keySemis * 100 + (this.is432 ? CENTS_432 - (this.trackCents ?? 0) : 0);
     this.node.pitch.value = Math.pow(2, cents / 1200);
     this.node.playbackRate.value = this.tempo;
-  }
-
-  private stopSource(): void {
-    if (this.src) {
-      this.src.onended = null;
-      try { this.src.stop(); } catch { /* already stopped */ }
-      this.src.disconnect();
-      this.src = null;
-    }
+    if (this.el) this.el.playbackRate = this.tempo;
   }
 
   play(): void {
-    if (!this.ctx || !this.buffer) return;
-    this.stopSource();
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.buffer;
-    src.playbackRate.value = this.tempo;
-    src.connect(this.lane!);
-    src.onended = () => {
-      if (this.playing && this.position >= this.duration - 0.3) this.onEnded?.();
-    };
-    src.start(0, this.offset);
-    this.src = src;
-    this.startedAt = this.ctx.currentTime;
+    if (!this.el || !this.buffer) return;
+    if (Math.abs(this.el.currentTime - this.offset) > 0.25) this.el.currentTime = this.offset;
+    void this.el.play().catch(() => {
+      /* blocked: the next tap retries */
+    });
     this.playing = true;
     this.applyTuning();
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
   }
 
   pause(): void {
-    this.offset = this.position;
-    this.stopSource();
+    if (this.el) {
+      this.offset = this.position;
+      this.el.pause();
+    }
     this.playing = false;
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
   }
 
   seek(sec: number): void {
     this.offset = Math.max(0, Math.min(sec, this.duration));
-    if (this.playing) this.play();
+    if (this.el) this.el.currentTime = this.offset;
+    if (this.playing) {
+      void this.el?.play().catch(() => {
+        /* blocked: the next tap retries */
+      });
+    }
   }
 
   // fade out, act, fade in — "fade in out between songs" (the roadmap's own words)
@@ -150,7 +160,6 @@ export class Engine {
   setKey(semis: number): void { this.keySemis = Math.max(-12, Math.min(12, semis)); this.applyTuning(); }
   setTempo(t: number): void {
     this.tempo = Math.max(0.75, Math.min(1.5, t));
-    if (this.src) this.src.playbackRate.value = this.tempo;
     this.applyTuning();
   }
   setTrackCents(c: number | null): void { this.trackCents = c; this.applyTuning(); }

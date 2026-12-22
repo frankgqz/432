@@ -54,6 +54,17 @@ async function start(i: number): Promise<void> {
   await engine.load(got.blob);
   engine.setTrackCents(got.tuningCents ?? null);
   engine.setTrackLufs(got.lufs ?? null);
+  curKey = got.key || "";
+  paintKey();
+  $("title").textContent = it.title;
+  setMedia();
+  // first play STAMPS run behind the sound (Frank 2026-12-22: clicking a
+  // song "takes like a whole to register") - the decode + votes are
+  // background work; they land a few seconds in and heal the badges.
+  void stamp(got, it);
+}
+
+async function stamp(got: Loaded, it: PlayItem): Promise<void> {
   // the same self-heal lane the player has always had: first play stamps
   // the tuning verdict + loudness into the cache entry
   const info: AnalysisInfo = {
@@ -62,37 +73,39 @@ async function start(i: number): Promise<void> {
     key: got.key ?? null,
     bpm: got.bpm ?? null,
   };
-  if (got.cacheId && (got.tuningConfidence == null || got.tuningConfidence <= 0.20)) {
-    try {
-      const tun = analyzeTuningFromBuffer(engine.bufferForAnalysis());
-      engine.setTrackCents(tun.cents);
-      void updateTuning(got.cacheId, tun);
-      info.cents = tun.cents;
-      info.confidence = tun.confidence;
-    } catch { /* keep the ? */ }
+  try {
+    const buf = await engine.bufferForAnalysis();
+    if (got.cacheId && (got.tuningConfidence == null || got.tuningConfidence <= 0.20)) {
+      try {
+        const tun = analyzeTuningFromBuffer(buf);
+        engine.setTrackCents(tun.cents);
+        void updateTuning(got.cacheId, tun);
+        info.cents = tun.cents;
+        info.confidence = tun.confidence;
+      } catch { /* keep the ? */ }
+    }
+    if (got.cacheId && (got.key == null || got.bpm == null)) {
+      // the original key + tempo (Frank 2026-12-22: "yes please")
+      try {
+        const key = analyzeKeyFromBuffer(buf);
+        const bpm = analyzeTempoFromBuffer(buf);
+        void updateAnalysis(got.cacheId, { key, bpm });
+        info.key = key || null;
+        info.bpm = bpm || null;
+      } catch { /* keep the ? */ }
+    }
+    if (got.cacheId && got.lufs == null) {
+      try {
+        const lufs = analyzeLufsFromBuffer(buf);
+        engine.setTrackLufs(lufs);
+        void updateLufs(got.cacheId, lufs);
+      } catch { /* raw loudness */ }
+    }
+    if (info.key) { curKey = info.key; paintKey(); }
+    healHook?.(it.name, info);
+  } catch {
+    /* no decode available - keep the ? */
   }
-  if (got.cacheId && (got.key == null || got.bpm == null)) {
-    // the original key + tempo (Frank 2026-12-22: "yes please")
-    try {
-      const key = analyzeKeyFromBuffer(engine.bufferForAnalysis());
-      const bpm = analyzeTempoFromBuffer(engine.bufferForAnalysis());
-      void updateAnalysis(got.cacheId, { key, bpm });
-      info.key = key || null;
-      info.bpm = bpm || null;
-    } catch { /* keep the ? */ }
-  }
-  if (got.cacheId && got.lufs == null) {
-    try {
-      const lufs = analyzeLufsFromBuffer(engine.bufferForAnalysis());
-      engine.setTrackLufs(lufs);
-      void updateLufs(got.cacheId, lufs);
-    } catch { /* raw loudness */ }
-  }
-  healHook?.(it.name, info);
-  curKey = info.key || "";
-  paintKey();
-  $("title").textContent = it.title;
-  setMedia();
 }
 
 export async function playItem(list: PlayItem[], i: number, viaSwap = true): Promise<void> {

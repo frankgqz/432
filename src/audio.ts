@@ -19,6 +19,8 @@ export class Engine {
   private node: SoundTouchNode | null = null;
   private el: HTMLAudioElement | null = null; // the song, as a media element
   private buffer: AudioBuffer | null = null; // the decode, for the tuning vote
+  private blob: Blob | null = null;
+  private decoding: Promise<AudioBuffer> | null = null;
   private objUrl: string | null = null;
 
   offset = 0;
@@ -67,11 +69,36 @@ export class Engine {
 
   async load(blob: Blob): Promise<void> {
     await this.ensure();
-    this.buffer = await this.ctx!.decodeAudioData(await blob.arrayBuffer());
     if (this.objUrl) URL.revokeObjectURL(this.objUrl);
     this.objUrl = URL.createObjectURL(blob);
     this.el!.src = this.objUrl;
     this.offset = 0;
+    this.blob = blob;
+    this.buffer = null;
+    this.decoding = null;
+  }
+
+  // the decode, lazily — analysis work never blocks the sound
+  // (Frank 2026-12-22: clicking a song "takes like a whole to register")
+  bufferForAnalysis(): Promise<AudioBuffer> {
+    if (this.buffer) return Promise.resolve(this.buffer);
+    if (!this.decoding) {
+      const blob = this.blob;
+      const ctx = this.ctx;
+      if (!blob || !ctx) return Promise.reject(new Error("nothing loaded"));
+      this.decoding = blob
+        .arrayBuffer()
+        .then((ab) => ctx.decodeAudioData(ab))
+        .then((b) => {
+          this.buffer = b;
+          return b;
+        })
+        .catch((e) => {
+          this.decoding = null;
+          throw e;
+        });
+    }
+    return this.decoding;
   }
 
   // warm the audio path inside a user gesture (Frank 2026-12-22, android:
@@ -85,14 +112,8 @@ export class Engine {
     return d && isFinite(d) ? d : this.buffer?.duration ?? 0;
   }
 
-  // the decoded buffer, for the tuning vote at play time
-  bufferForAnalysis(): AudioBuffer {
-    if (!this.buffer) throw new Error("nothing loaded");
-    return this.buffer;
-  }
-
   get position(): number {
-    if (!this.el || !this.buffer) return 0;
+    if (!this.el) return 0;
     return this.playing ? Math.min(this.el.currentTime, this.duration) : this.offset;
   }
 
@@ -107,7 +128,7 @@ export class Engine {
   }
 
   play(): void {
-    if (!this.el || !this.buffer) return;
+    if (!this.el || !this.el.src) return;
     if (Math.abs(this.el.currentTime - this.offset) > 0.25) this.el.currentTime = this.offset;
     void this.el.play().catch(() => {
       /* blocked: the next tap retries */

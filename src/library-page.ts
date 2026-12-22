@@ -16,9 +16,15 @@ interface Track {
   requested: boolean; // the download button: the row is IN the queue only when this is true
   status: "queued" | "shipped";
   file?: string; // the name actually on the shelf (the lane's safe() mangles a few chars)
-  owner?: string; // whose song it is ("" = the shared catalog)
+  owner?: string; // whose song it is (empty = the shared catalog)
   bytes?: number; // real size once shipped
   progress?: string; // the lane's live step (downloading/converting/uploading)
+  // the votes at download (Frank 2026-12-22): stamped by the import job
+  tuningCents?: number | null;
+  tuningConfidence?: number | null;
+  key?: string | null;
+  bpm?: number | null;
+  lufs?: number | null;
 }
 
 type Tri = 1 | -1; // +1 include, -1 exclude
@@ -203,9 +209,15 @@ function renderBar(): void {
 }
 
 function tunBadge(t: Track): string {
+  // the download's votes live on the row now; the device cache is the
+  // backfill for rows shipped before the votes existed
   const v = tuningBy.get(t.file || t.name + ".mp3");
-  const label = tuningLabel(v && v.confidence != null ? { cents: v.cents ?? 0, confidence: v.confidence } : undefined);
-  const extra = [v?.key || "", v?.bpm ? String(v.bpm) : ""].filter(Boolean).join(" · ");
+  const cents = t.tuningCents ?? v?.cents;
+  const confidence = t.tuningConfidence ?? v?.confidence;
+  const key = t.key ?? v?.key;
+  const bpm = t.bpm ?? v?.bpm;
+  const label = tuningLabel(confidence != null ? { cents: cents ?? 0, confidence } : undefined);
+  const extra = [key || "", bpm ? String(bpm) : ""].filter(Boolean).join(" · ");
   return `<span class="badge tun${label === "432" ? " hot" : ""}">${label}${extra ? " · " + esc(extra) : ""}</span>`;
 }
 
@@ -257,7 +269,10 @@ async function loadCache(): Promise<void> {
 async function ensureAudio(fname: string): Promise<Loaded> {
   const hit = cacheBy.get(fname);
   if (hit) {
-    return { blob: hit.blob, cacheId: hit.id, tuningCents: hit.tuningCents ?? null, tuningConfidence: hit.tuningConfidence ?? null, lufs: hit.lufs ?? null };
+    return {
+      blob: hit.blob, cacheId: hit.id, tuningCents: hit.tuningCents ?? null, tuningConfidence: hit.tuningConfidence ?? null,
+      lufs: hit.lufs ?? null, key: hit.key ?? null, bpm: hit.bpm ?? null,
+    };
   }
   const tok = localStorage.getItem(TK) || "";
   const r = await fetch("/audio/" + encodeURIComponent(fname), { headers: authH(tok) });
@@ -274,7 +289,22 @@ function playlistItems(): PlayItem[] {
     .sort((a, b) => (a.ord || 0) - (b.ord || 0))
     .map((t) => {
       const fname = t.file || t.name + ".mp3";
-      return { name: fname, title: t.name, load: () => ensureAudio(fname) };
+      return {
+        name: fname,
+        title: t.name,
+        load: async (): Promise<Loaded> => {
+          const got = await ensureAudio(fname);
+          // the row's download-time votes win (they end the analysis on play)
+          return {
+            ...got,
+            tuningCents: t.tuningCents ?? got.tuningCents ?? null,
+            tuningConfidence: t.tuningConfidence ?? got.tuningConfidence ?? null,
+            lufs: t.lufs ?? got.lufs ?? null,
+            key: t.key ?? got.key ?? null,
+            bpm: t.bpm ?? got.bpm ?? null,
+          };
+        },
+      };
     });
 }
 
@@ -376,6 +406,12 @@ async function pollTick(): Promise<void> {
         old.secs = fresh.secs;
         old.bytes = fresh.bytes;
         old.requested = fresh.requested;
+        // the download's votes land with the ship
+        old.tuningCents = fresh.tuningCents;
+        old.tuningConfidence = fresh.tuningConfidence;
+        old.key = fresh.key;
+        old.bpm = fresh.bpm;
+        old.lufs = fresh.lufs;
       } else {
         state.tracks.push(fresh);
       }

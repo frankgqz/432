@@ -7,7 +7,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir yt-dlp
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s -- -y
-COPY server.py job.py ./
+COPY server.py job.py analyze.ts tuning.ts loudness.ts ./
 ENV SHELF_DIR=/shelf PORT=8080
 EXPOSE 8080
 CMD ["python", "server.py"]

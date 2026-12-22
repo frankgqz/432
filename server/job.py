@@ -49,6 +49,16 @@ def run(args, timeout=900):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
+def analyze(path):
+    # ffmpeg decodes the master to raw floats; deno runs the app's own
+    # tuning/tempo/key/loudness analyzers (tuning.ts + loudness.ts) on it.
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "quiet", "-i", path, "-f", "f32le", "-ac", "2", "-ar", "44100", "-"],
+        capture_output=True, check=True).stdout
+    r = subprocess.run(["deno", "run", "-A", "/app/analyze.ts"], input=raw, capture_output=True)
+    return json.loads((r.stdout or b"{}").decode() or "{}")
+
+
 def main(payload):
     t = payload["track"]
     token = payload.get("token", "")
@@ -106,6 +116,15 @@ def main(payload):
     t["progress"] = ""
     report()
     print("shipped: " + t["file"] + " (" + str(t["bytes"]) + " bytes)", flush=True)
+    # the votes land a moment later (Frank 2026-12-22: "the tempo key loudness
+    # votes should be done on initial download") - the same analyzers the app
+    # runs, under deno, on the master we just built. a second report carries
+    # them; the shelf stays shippable while they compute.
+    try:
+        t.update(analyze(master))
+        report()
+    except Exception as e:
+        print("analyze:", e, flush=True)
     shutil.rmtree(work, ignore_errors=True)
 
 

@@ -182,7 +182,9 @@ export async function analyzeBlob(blob: Blob): Promise<AnalysisInfo & { lufs: nu
 export async function stageItem(list: PlayItem[], i: number, pos: number): Promise<void> {
   items = list;
   if (i < 0 || i >= items.length) return;
-  await start(i);
+  // the bookmark must land whatever stumbles on the way (Frank 2026-12-23:
+  // a swallowed load error ate the seek)
+  try { await start(i); } catch (e) { console.warn("stage", e); }
   if (pos > 1) engine.seek(pos);
   updatePlayBtn();
 }
@@ -284,6 +286,8 @@ export function initPlayer(): void {
   let lastNow = 0;
   const saveNowPos = () => {
     if (index < 0 || !items[index]) return;
+    // never clobber a real bookmark with a zero (a mid-load pause point)
+    if (!engine.playing && engine.position <= 0) return;
     try {
       localStorage.setItem("432.now", JSON.stringify({ name: items[index].name, pos: Math.round(engine.position) }));
     } catch { /* private mode */ }

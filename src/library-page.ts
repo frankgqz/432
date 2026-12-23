@@ -852,7 +852,8 @@ async function boot(): Promise<void> {
         }
         if (i >= 0) {
           restored = true;
-          void stageItem(list, i, now.pos || 0).catch(() => { /* the play tap retries */ });
+          void stageItem(list, i, now.pos || 0)
+            .catch((e) => say("restore issue: " + String((e && (e as Error).message) || e)));
           say("back where you left");
         }
       }

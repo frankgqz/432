@@ -392,8 +392,13 @@ export class Engine {
   }
 
   seek(sec: number): void {
-    this.offset = Math.max(0, Math.min(sec, this.duration));
-    if (this.el) this.el.currentTime = this.offset;
+    // don't clamp against an unknown duration - right after load metadata
+    // hasn't landed and Math.min(sec, 0) would eat the refresh bookmark
+    const d = this.duration;
+    this.offset = d ? Math.max(0, Math.min(sec, d)) : Math.max(0, sec);
+    if (this.el) {
+      try { this.el.currentTime = this.offset; } catch { /* metadata pending - play() re-seeks */ }
+    }
     this.tickFade();
     if (this.playing) {
       void this.el?.play().catch(() => {

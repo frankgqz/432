@@ -135,7 +135,12 @@ export class Engine {
       this.attachEl();
       this.attachKeepalive();
     }
-    if (this.ctx.state === "suspended") await this.ctx.resume();
+    if (this.ctx.state === "suspended") {
+      // NOT awaited: without a user gesture chrome leaves resume() pending
+      // forever, which stalled the refresh-restore before the title could
+      // paint (Frank 2026-12-23) - sound simply starts at the first tap
+      void this.ctx.resume();
+    }
   }
 
   // the silent keepalive (Frank 2026-12-22: "next song stops after a few

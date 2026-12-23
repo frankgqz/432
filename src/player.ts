@@ -282,6 +282,16 @@ export function initPlayer(): void {
 
   const fill = $("fill") as HTMLDivElement;
   let lastNow = 0;
+  const saveNowPos = () => {
+    if (index < 0 || !items[index]) return;
+    try {
+      localStorage.setItem("432.now", JSON.stringify({ name: items[index].name, pos: Math.round(engine.position) }));
+    } catch { /* private mode */ }
+  };
+  // rAF STOPS in background tabs (our own lesson) - a refresh after a
+  // quick minimize must still leave the bookmark behind (Frank 2026-12-23)
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveNowPos(); });
+  window.addEventListener("pagehide", saveNowPos);
   const tick = () => {
     const d = engine.duration;
     const pos = engine.position;
@@ -289,11 +299,9 @@ export function initPlayer(): void {
     $("elapsed").textContent = fmtTime(pos);
     $("left").textContent = "\u2212" + (d ? fmtTime(d - pos) : "0:00");
     // remember where we were - ~3s granularity is the "approximate time"
-    if (engine.playing && index >= 0 && Date.now() - lastNow > 3000) {
+    if (engine.playing && Date.now() - lastNow > 3000) {
       lastNow = Date.now();
-      try {
-        localStorage.setItem("432.now", JSON.stringify({ name: items[index].name, pos: Math.round(pos) }));
-      } catch { /* private mode */ }
+      saveNowPos();
     }
     requestAnimationFrame(tick);
   };

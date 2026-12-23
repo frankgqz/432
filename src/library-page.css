@@ -214,8 +214,8 @@ html, body {
 #lib { padding-bottom: 88px; }
 #playbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  flex-wrap: wrap;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: nowrap;
   padding: 10px max(14px, calc((100% - 780px) / 2)) calc(10px + env(safe-area-inset-bottom, 0px));
   background: #101014; border-top: 1px solid #23232c;
 }
@@ -223,7 +223,7 @@ html, body {
 #savedsel {
   background: #15161f; border: 1px solid #23232c; border-radius: 999px;
   color: #9fc0e0; font: inherit; font-size: 12px; padding: 8px 10px;
-  max-width: 150px;
+  max-width: 105px;
 }
 #savedel { padding: 8px 11px; }
 #sendplayer {

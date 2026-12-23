@@ -214,9 +214,7 @@ function renderBar(): void {
   const ready = sel.filter((t) => t.status === "shipped");
   const el = $("playcount");
   if (!el) return;
-  el.textContent = sel.length
-    ? `${sel.length} selected ${ready.length} ready`
-    : "0 selected";
+  el.textContent = `${sel.length} / ${state.tracks.length} ${ready.length} ready`;
 }
 
 function metaPill(t: Track): string {
@@ -761,7 +759,7 @@ async function loadSaved(): Promise<void> {
   try {
     const data = await api("/api/playlists");
     const cur = savedSel.value;
-    savedSel.innerHTML = `<option value="">saved playlists…</option>` +
+    savedSel.innerHTML = `<option value="">saved</option>` +
       (data.playlists || []).map((p: { name: string }) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
     savedSel.value = cur;
   } catch { /* not unlocked yet */ }
@@ -839,11 +837,23 @@ async function boot(): Promise<void> {
       const raw = localStorage.getItem("432.now");
       if (raw) {
         const now = JSON.parse(raw) as { name?: string; pos?: number };
-        const list = playlistItems();
-        const i = list.findIndex((x) => x.name === now.name);
+        let list = playlistItems();
+        let i = list.findIndex((x) => x.name === now.name);
+        if (i < 0) {
+          // the song may have drifted out of the ticked set since - tick it
+          // back in rather than lose the restore (Frank 2026-12-23)
+          const t = state.tracks.find((x) => (x.file || x.name + ".mp3") === now.name);
+          if (t && t.status === "shipped") {
+            t.wanted = true;
+            saveNow(t);
+            list = playlistItems();
+            i = list.findIndex((x) => x.name === now.name);
+          }
+        }
         if (i >= 0) {
           restored = true;
           void stageItem(list, i, now.pos || 0).catch(() => { /* the play tap retries */ });
+          say("back where you left");
         }
       }
     } catch { /* private mode */ }

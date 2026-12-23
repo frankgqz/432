@@ -1,7 +1,7 @@
 import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
-import { playItem, initPlayer, setHealHook, type PlayItem, type Loaded } from "./player";
+import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, type PlayItem, type Loaded } from "./player";
 import { tuningLabel } from "./tuning";
 
 interface Track {
@@ -181,6 +181,7 @@ function renderRows(): void {
             <div class="menu">
               ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
               ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
+              ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again">re-analyze</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
             </div>
@@ -351,6 +352,28 @@ async function playTrack(t: Track): Promise<void> {
     say("");
   } catch {
     say("could not load that song");
+  }
+}
+
+// re-measure the votes on demand (Frank 2026-12-23: "how do I reanalyze the
+// song for votes -- can that be an option in downatrow") - the same
+// analyzers the heal lane runs; the results land in the row
+async function reanalyze(t: Track): Promise<void> {
+  say("analyzing...");
+  try {
+    const fname = t.file || t.name + ".mp3";
+    const got = await ensureAudio(fname);
+    const v = await analyzeBlob(got.blob);
+    t.tuningCents = v.cents ?? null;
+    t.tuningConfidence = v.confidence ?? null;
+    t.key = v.key ?? null;
+    t.bpm = v.bpm ?? null;
+    t.lufs = v.lufs ?? null;
+    saveNow(t);
+    renderRows();
+    say("votes refreshed");
+  } catch {
+    say("could not analyze that song");
   }
 }
 
@@ -545,6 +568,11 @@ document.addEventListener("click", (e) => {
       renderRows();
       say("redownload requested");
     }
+    return;
+  }
+  if (d.votes !== undefined) {
+    const t = trackBy(d.votes);
+    if (t) void reanalyze(t);
     return;
   }
   if (d.rm !== undefined) {
@@ -802,9 +830,27 @@ async function boot(): Promise<void> {
     }).catch(() => { /* the token bar explains itself */ });
     await loadCache();
     render(); // the cache-aware badges
-    // warm the first playlist track so the play button answers at once
-    const first = playlistItems()[0];
-    if (first) void first.load().catch(() => { /* the play tap retries */ });
+    // restore the last played song near where it left (Frank 2026-12-23:
+    // "remember the previous played song, and maybe approximate time") -
+    // it lands PAUSED; the play press continues from there. no saved song =
+    // warm the first playlist track so the play button answers at once.
+    let restored = false;
+    try {
+      const raw = localStorage.getItem("432.now");
+      if (raw) {
+        const now = JSON.parse(raw) as { name?: string; pos?: number };
+        const list = playlistItems();
+        const i = list.findIndex((x) => x.name === now.name);
+        if (i >= 0) {
+          restored = true;
+          void stageItem(list, i, now.pos || 0).catch(() => { /* the play tap retries */ });
+        }
+      }
+    } catch { /* private mode */ }
+    if (!restored) {
+      const first = playlistItems()[0];
+      if (first) void first.load().catch(() => { /* the play tap retries */ });
+    }
   } catch {
     $("unlockbar").hidden = false;
   }

@@ -127,6 +127,32 @@ export async function playItem(list: PlayItem[], i: number, viaSwap = true): Pro
   updatePlayBtn();
 }
 
+// measure a song's votes standalone (the row menu's re-analyze, Frank
+// 2026-12-23) - the same analyzers the heal lane runs, on its own context
+export async function analyzeBlob(blob: Blob): Promise<AnalysisInfo & { lufs: number | null }> {
+  const ac = new AudioContext();
+  try {
+    const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+    const tun = analyzeTuningFromBuffer(buf);
+    return {
+      cents: tun.cents, confidence: tun.confidence,
+      key: analyzeKeyFromBuffer(buf), bpm: analyzeTempoFromBuffer(buf),
+      lufs: analyzeLufsFromBuffer(buf),
+    };
+  } finally { void ac.close(); }
+}
+
+// restore-on-refresh (Frank 2026-12-23: "remember the previous played song,
+// and maybe approximate time") - lands paused near where it left; the play
+// press continues from there. never autoplays.
+export async function stageItem(list: PlayItem[], i: number, pos: number): Promise<void> {
+  items = list;
+  if (i < 0 || i >= items.length) return;
+  await start(i);
+  if (pos > 1) engine.seek(pos);
+  updatePlayBtn();
+}
+
 function updatePlayBtn(): void {
   $("play").innerHTML = engine.playing ? "❙❙" : "▶";
 }
@@ -221,12 +247,20 @@ export function initPlayer(): void {
   $("prev").onclick = prev;
 
   const fill = $("fill") as HTMLDivElement;
+  let lastNow = 0;
   const tick = () => {
     const d = engine.duration;
     const pos = engine.position;
     fill.style.width = d ? (pos / d) * 100 + "%" : "0%";
     $("elapsed").textContent = fmtTime(pos);
     $("left").textContent = "\u2212" + (d ? fmtTime(d - pos) : "0:00");
+    // remember where we were - ~3s granularity is the "approximate time"
+    if (engine.playing && index >= 0 && Date.now() - lastNow > 3000) {
+      lastNow = Date.now();
+      try {
+        localStorage.setItem("432.now", JSON.stringify({ name: items[index].name, pos: Math.round(pos) }));
+      } catch { /* private mode */ }
+    }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -241,6 +275,16 @@ export function initPlayer(): void {
   };
   try { setFade(localStorage.getItem("432.fade") !== "off"); } catch { setFade(true); }
   fadeBtn.onclick = () => setFade(!engine.fadeEnabled);
+
+  // the room knob (Frank 2026-12-23: "reverb toggle") - remembered like fade
+  const revBtn = $("revBtn");
+  const setRev = (on: boolean) => {
+    engine.setReverb(on);
+    revBtn.textContent = "reverb · " + (on ? "on" : "off");
+    try { localStorage.setItem("432.reverb", on ? "on" : "off"); } catch { /* private mode */ }
+  };
+  try { setRev(localStorage.getItem("432.reverb") === "on"); } catch { setRev(false); }
+  revBtn.onclick = () => setRev(!engine.reverbOn);
 
   // seek rides the padded wrapper: the 4px bar alone is a sliver to
   // hit (Frank 2026-12-22: "the seek bar can be easier to press")

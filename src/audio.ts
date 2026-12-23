@@ -35,6 +35,18 @@ function silenceUrl(): string {
   return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
 }
 
+// the reverb's room (Frank 2026-12-23: "reverb toggle"): 2 seconds of
+// exponentially decaying noise - generated, so no asset ships
+function impulse(ctx: AudioContext): AudioBuffer {
+  const len = Math.floor(ctx.sampleRate * 2);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+  }
+  return buf;
+}
+
 export class Engine {
   private ctx: AudioContext | null = null;
   master: GainNode | null = null; // public: keeps the graph head referenced
@@ -44,6 +56,8 @@ export class Engine {
   private endGain: GainNode | null = null; // the end-of-song fade (below)
   private low: BiquadFilterNode | null = null; // the tone: bass side
   private high: BiquadFilterNode | null = null; // the tone: treble side
+  private conv: ConvolverNode | null = null; // the reverb's room (Frank 2026-12-23)
+  private verbSend: GainNode | null = null;
   private el: HTMLAudioElement | null = null; // the song, as a media element
   private srcNode: MediaElementAudioSourceNode | null = null;
   private keep: HTMLAudioElement | null = null; // the silent keepalive (below)
@@ -58,6 +72,7 @@ export class Engine {
   keySemis = 0;
   is432 = true;
   eqMode: "flat" | "bass" | "treble" = "flat";
+  reverbOn = false; // the room toggle (Frank 2026-12-23)
   trackCents: number | null = null; // the source's detected tuning (null = assume 440)
   tempo = 1;
   onEnded: (() => void) | null = null;
@@ -80,6 +95,14 @@ export class Engine {
       node.connect(low);
       low.connect(high);
       high.connect(master);
+      // the reverb taps the tone stage into its own room (send starts silent)
+      const conv = ctx.createConvolver();
+      conv.buffer = impulse(ctx);
+      const verbSend = ctx.createGain();
+      verbSend.gain.value = 0;
+      verbSend.connect(conv);
+      conv.connect(master);
+      high.connect(verbSend);
       const lane = ctx.createGain();
       const trackGain = ctx.createGain();
       const endGain = ctx.createGain();
@@ -94,6 +117,8 @@ export class Engine {
       this.endGain = endGain;
       this.low = low;
       this.high = high;
+      this.conv = conv;
+      this.verbSend = verbSend;
       this.attachEl();
       this.attachKeepalive();
     }
@@ -318,6 +343,14 @@ export class Engine {
     const t = this.ctx.currentTime;
     this.low.gain.setTargetAtTime(mode === "bass" ? 6 : mode === "treble" ? -2 : 0, t, 0.05);
     this.high.gain.setTargetAtTime(mode === "treble" ? 6 : mode === "bass" ? -2 : 0, t, 0.05);
+  }
+
+  // the room knob (Frank 2026-12-23: "reverb toggle") - dry stays intact;
+  // the send rides its own gain so the toggle fades instead of clicking
+  setReverb(on: boolean): void {
+    this.reverbOn = on;
+    if (!this.verbSend || !this.ctx) return;
+    this.verbSend.gain.setTargetAtTime(on ? 0.4 : 0, this.ctx.currentTime, 0.08);
   }
 
   // the end-of-song fade (Frank 2026-12-22: "fade out in between songs").

@@ -59,6 +59,17 @@ export class Engine {
   private verbSend: GainNode | null = null; // the reverb's send (Frank 2026-12-23)
   private el: HTMLAudioElement | null = null; // the song, as a media element
   private srcNode: MediaElementAudioSourceNode | null = null;
+  private elGain: GainNode | null = null; // this element's own volume (the crossfade)
+  private blob2: Blob | null = null;
+  // the crossfade pair (Frank 2026-12-23: "two songs overlapping by x seconds")
+  private el2: HTMLAudioElement | null = null; // the incoming, staged silently
+  private src2: MediaElementAudioSourceNode | null = null;
+  private elGain2: GainNode | null = null;
+  private objUrl2: string | null = null;
+  private elOut: HTMLAudioElement | null = null; // the outgoing, fading away
+  private srcOut: MediaElementAudioSourceNode | null = null;
+  private gainOut: GainNode | null = null;
+  private objUrlOut: string | null = null;
   private keep: HTMLAudioElement | null = null; // the silent keepalive (below)
   private healTimer = 0;
   private buffer: AudioBuffer | null = null; // the decode, for the tuning vote
@@ -72,6 +83,10 @@ export class Engine {
   is432 = true;
   eqMode: "flat" | "bass" | "treble" = "flat";
   reverbOn = false; // the room toggle (Frank 2026-12-23)
+  xfade = 0; // crossfade overlap seconds (0 = off)
+  crossing = false;
+  onTail: ((remaining: number) => void) | null = null; // the page arms the next song
+  onCrossed: (() => void) | null = null; // the walk moved to the incoming
   trackCents: number | null = null; // the source's detected tuning (null = assume 440)
   tempo = 1;
   onEnded: (() => void) | null = null;
@@ -142,6 +157,13 @@ export class Engine {
         void this.el.play().catch(() => {});
       }
       this.tickFade();
+      // the crossfade: tell the page the tail is near (it stages the next
+      // song), and start the overlap once the next is staged
+      const wall = this.duration ? Math.max(0, (this.duration - this.position) / Math.max(0.5, this.tempo)) : 0;
+      this.onTail?.(wall);
+      if (this.xfade > 0 && this.el2 && !this.crossing && wall > 0 && wall <= this.xfade) {
+        this.startCrossfade();
+      }
     };
     this.keep = keep;
   }
@@ -160,38 +182,120 @@ export class Engine {
     (el as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
     document.body.appendChild(el);
     const src = this.ctx!.createMediaElementSource(el);
-    src.connect(this.lane!);
+    const g = this.ctx!.createGain();
+    src.connect(g);
+    g.connect(this.lane!);
     el.onended = () => {
       // only a REAL end chains on - a spurious ended must not advance
       if (this.playing && this.position >= this.duration - 0.5) this.onEnded?.();
     };
     this.el = el;
     this.srcNode = src;
+    this.elGain = g;
+  }
+
+  private kill(el: HTMLAudioElement | null, src: MediaElementAudioSourceNode | null,
+    gain: GainNode | null, url: string | null): void {
+    if (!el) return;
+    try { el.pause(); } catch { /* already stopped */ }
+    el.onended = null;
+    el.removeAttribute("src");
+    el.load();
+    el.remove();
+    try { src?.disconnect(); } catch { /* already gone */ }
+    try { gain?.disconnect(); } catch { /* already gone */ }
+    if (url) URL.revokeObjectURL(url);
   }
 
   private detachEl(): void {
-    if (!this.el) return;
-    try { this.el.pause(); } catch { /* already stopped */ }
-    this.el.onended = null;
-    this.el.removeAttribute("src");
-    this.el.load();
-    this.el.remove();
-    try { this.srcNode?.disconnect(); } catch { /* already gone */ }
+    this.kill(this.el, this.srcNode, this.elGain, this.objUrl);
     this.el = null;
     this.srcNode = null;
+    this.elGain = null;
+    this.objUrl = null;
   }
 
   async load(blob: Blob): Promise<void> {
     await this.ensure();
     this.detachEl();
+    // a crossfade in flight dies with the manual change
+    this.kill(this.el2, this.src2, this.elGain2, this.objUrl2);
+    this.el2 = this.src2 = this.elGain2 = null;
+    this.objUrl2 = null;
+    this.kill(this.elOut, this.srcOut, this.gainOut, this.objUrlOut);
+    this.elOut = this.srcOut = this.gainOut = null;
+    this.objUrlOut = null;
+    this.crossing = false;
     this.attachEl();
-    if (this.objUrl) URL.revokeObjectURL(this.objUrl);
     this.objUrl = URL.createObjectURL(blob);
     this.el!.src = this.objUrl;
     this.offset = 0;
     this.blob = blob;
     this.buffer = null;
     this.decoding = null;
+  }
+
+  // the crossfade (Frank 2026-12-23): stage the next song silently, then let
+  // the two overlap xfade seconds. both ramps are SCHEDULED on the audio
+  // thread - they survive a backgrounded tab, like the end fade.
+  armNext(blob: Blob): void {
+    if (!this.ctx) return;
+    this.kill(this.el2, this.src2, this.elGain2, this.objUrl2);
+    const el = document.createElement("audio");
+    el.setAttribute("playsinline", "");
+    el.preload = "auto";
+    el.style.display = "none";
+    el.preservesPitch = false;
+    (el as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
+    document.body.appendChild(el);
+    this.objUrl2 = URL.createObjectURL(blob);
+    el.src = this.objUrl2;
+    const src = this.ctx.createMediaElementSource(el);
+    const g = this.ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(g);
+    g.connect(this.lane!);
+    this.el2 = el;
+    this.src2 = src;
+    this.elGain2 = g;
+    this.blob2 = blob;
+  }
+
+  startCrossfade(): void {
+    if (!this.el2 || !this.ctx || this.crossing) return;
+    this.crossing = true;
+    // promote the incoming: from this moment it IS the song
+    const oldEl = this.el, oldSrc = this.srcNode, oldGain = this.elGain, oldUrl = this.objUrl;
+    this.el = this.el2; this.srcNode = this.src2; this.elGain = this.elGain2;
+    this.objUrl = this.objUrl2;
+    this.blob = this.blob2;
+    this.buffer = null;
+    this.decoding = null;
+    this.el2 = this.src2 = this.elGain2 = null;
+    this.objUrl2 = null;
+    this.elOut = oldEl; this.srcOut = oldSrc; this.gainOut = oldGain; this.objUrlOut = oldUrl;
+    const t = this.ctx.currentTime;
+    const x = Math.max(0.5, this.xfade);
+    const inn = this.elGain!.gain;
+    inn.cancelScheduledValues(t);
+    inn.setValueAtTime(0.0001, t);
+    inn.linearRampToValueAtTime(1, t + x);
+    const out = this.gainOut!.gain;
+    out.cancelScheduledValues(t);
+    out.setValueAtTime(out.value, t);
+    out.linearRampToValueAtTime(0.0001, t + x);
+    oldEl!.onended = () => this.finishOut();
+    this.offset = 0;
+    this.applyTuning();
+    void this.el!.play().catch(() => { /* the watchdog nudges */ });
+    this.onCrossed?.();
+  }
+
+  private finishOut(): void {
+    this.kill(this.elOut, this.srcOut, this.gainOut, this.objUrlOut);
+    this.elOut = this.srcOut = this.gainOut = null;
+    this.objUrlOut = null;
+    this.crossing = false;
   }
 
   // the decode, lazily — analysis work never blocks the sound
@@ -355,10 +459,12 @@ export class Engine {
   // the tail ramp is SCHEDULED on the audio thread - ramps survive background
   // tabs where timers and rAF don't (tonight's own lesson). the swap's fade-in
   // lifts the next song.
-  static readonly FADE_OUT = 4;
   fadeEnabled = true; // the toggle (Frank 2026-12-22)
+  fadeSec = 4; // seconds (Frank 2026-12-23: "possible to set seconds for it")
   tickFade(): void {
-    if (!this.fadeEnabled) return;
+    // a crossfade already handles song-to-song (Frank 2026-12-23) - the end
+    // fade only runs when the songs do not overlap
+    if (!this.fadeEnabled || this.xfade > 0) return;
     if (!this.ctx || !this.endGain || !this.el || !this.el.src) return;
     const d = this.duration;
     const p = this.position;
@@ -366,16 +472,16 @@ export class Engine {
     const wall = Math.max(0, (d - p) / Math.max(0.5, this.tempo));
     const t = this.ctx.currentTime;
     const g = this.endGain.gain;
-    if (wall > Engine.FADE_OUT + 0.75) {
+    if (wall > this.fadeSec + 0.75) {
       // outside the window: lay the tail ramp down, untouched until needed
       g.cancelScheduledValues(t);
       g.setValueAtTime(1, t);
-      g.setValueAtTime(1, t + wall - Engine.FADE_OUT);
+      g.setValueAtTime(1, t + wall - this.fadeSec);
       g.linearRampToValueAtTime(0.0001, t + wall);
     } else {
       // inside the window (or a seek landed here): fade over what is left
       g.cancelScheduledValues(t);
-      g.setValueAtTime(Math.max(0.0001, Math.min(1, wall / Engine.FADE_OUT)), t);
+      g.setValueAtTime(Math.max(0.0001, Math.min(1, wall / this.fadeSec)), t);
       g.linearRampToValueAtTime(0.0001, t + wall);
     }
   }

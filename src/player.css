@@ -164,7 +164,8 @@
 /* the eq cycle button rides the step look, just wider */
 #eqBtn,
 #fadeBtn,
-#revBtn {
+#revBtn,
+#xfadeBtn {
   /* .step pins width: 24px and the label then paints outside the
      box, hanging off the screen - width: auto is the fix */
   width: auto;

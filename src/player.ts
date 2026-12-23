@@ -47,22 +47,56 @@ export function currentName(): string | null {
   return index >= 0 && index < items.length ? items[index].name : null;
 }
 
-async function start(i: number): Promise<void> {
-  index = i;
-  const it = items[i];
-  const got = await it.load();
-  await engine.load(got.blob);
+function applyMeta(i: number, got: Loaded): void {
   engine.setTrackCents(got.tuningCents ?? null);
   engine.setTrackLufs(got.lufs ?? null);
   curKey = got.key || "";
   paintKey();
-  $("title").textContent = it.title;
+  $("title").textContent = items[i].title;
   setMedia();
+}
+
+async function start(i: number): Promise<void> {
+  index = i;
+  armedIdx = -1;
+  armedGot = null;
+  const it = items[i];
+  const got = await it.load();
+  await engine.load(got.blob);
+  applyMeta(i, got);
   // first play STAMPS run behind the sound (Frank 2026-12-22: clicking a
   // song "takes like a whole to register") - the decode + votes are
   // background work; they land a few seconds in and heal the badges.
   void stamp(got, it);
 }
+
+// the crossfade walk (Frank 2026-12-23: "two songs overlapping by x
+// seconds"): the tail nears -> stage the next song's audio; the engine
+// starts the overlap on its own; here the walk simply moves.
+let armedIdx = -1;
+let armedGot: Loaded | null = null;
+engine.onTail = (wall) => {
+  if (engine.xfade <= 0 || armedIdx >= 0 || index + 1 >= items.length) return;
+  if (wall <= engine.xfade + 4) {
+    armedIdx = index + 1;
+    const want = armedIdx;
+    items[want].load().then((got) => {
+      if (armedIdx !== want) return; // a skip beat us
+      armedGot = got;
+      engine.armNext(got.blob);
+    }).catch(() => { armedIdx = -1; });
+  }
+};
+engine.onCrossed = () => {
+  const i = armedIdx;
+  const got = armedGot;
+  armedIdx = -1;
+  armedGot = null;
+  if (i < 0 || !got) return;
+  index = i;
+  applyMeta(i, got);
+  void stamp(got, items[i]);
+};
 
 async function stamp(got: Loaded, it: PlayItem): Promise<void> {
   // the same self-heal lane the player has always had: first play stamps
@@ -264,17 +298,43 @@ export function initPlayer(): void {
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-  // the end-of-song fade is a toggle (Frank 2026-12-22: "can this be a
-  // toggled option") - remembered per device like any other knob
+  // the end-of-song fade LENGTH (Frank 2026-12-23: "possible to set seconds
+  // for it") - a cycle knob like eq: off / 2s / 4s / 6s / 8s / 10s
   const fadeBtn = $("fadeBtn");
-  const setFade = (on: boolean) => {
-    engine.fadeEnabled = on;
-    if (!on) engine.stopFade();
-    fadeBtn.textContent = "fade · " + (on ? "on" : "off");
-    try { localStorage.setItem("432.fade", on ? "on" : "off"); } catch { /* private mode */ }
+  const fadeSteps = [0, 2, 4, 6, 8, 10];
+  const setFade = (secs: number) => {
+    engine.fadeSec = secs;
+    engine.fadeEnabled = secs > 0;
+    if (!engine.fadeEnabled) engine.stopFade();
+    else engine.tickFade();
+    fadeBtn.textContent = secs > 0 ? "fade · " + secs + "s" : "fade · off";
+    try { localStorage.setItem("432.fade", secs > 0 ? String(secs) : "off"); } catch { /* private mode */ }
   };
-  try { setFade(localStorage.getItem("432.fade") !== "off"); } catch { setFade(true); }
-  fadeBtn.onclick = () => setFade(!engine.fadeEnabled);
+  let fadeStart = 4;
+  try {
+    const raw = localStorage.getItem("432.fade");
+    if (raw === "off") fadeStart = 0;
+    else if (raw && !isNaN(Number(raw))) fadeStart = Number(raw);
+  } catch { /* private mode */ }
+  setFade(fadeStart);
+  fadeBtn.onclick = () => setFade(fadeSteps[(fadeSteps.indexOf(engine.fadeSec) + 1) % fadeSteps.length]);
+
+  // the crossfade (Frank 2026-12-23: "two songs overlapping by x seconds") -
+  // a cycle knob too: off / 3s / 5s / 8s
+  const xfBtn = $("xfadeBtn");
+  const xfSteps = [0, 3, 5, 8];
+  const setXf = (secs: number) => {
+    engine.xfade = secs;
+    xfBtn.textContent = secs > 0 ? "xfade · " + secs + "s" : "xfade · off";
+    try { localStorage.setItem("432.xfade", secs > 0 ? String(secs) : "off"); } catch { /* private mode */ }
+  };
+  let xfStart = 0;
+  try {
+    const raw = localStorage.getItem("432.xfade");
+    if (raw && !isNaN(Number(raw))) xfStart = Number(raw);
+  } catch { /* private mode */ }
+  setXf(xfStart);
+  xfBtn.onclick = () => setXf(xfSteps[(xfSteps.indexOf(engine.xfade) + 1) % xfSteps.length]);
 
   // the room knob (Frank 2026-12-23: "reverb toggle") - remembered like fade
   const revBtn = $("revBtn");

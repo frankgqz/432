@@ -226,7 +226,7 @@ function renderBar(): void {
   const ready = sel.filter((t) => t.status === "shipped");
   const el = $("playcount");
   if (!el) return;
-  el.innerHTML = `${sel.length} / ${state.tracks.length} ${ready.length} <span class="w-long">ready</span><span class="w-short">rdy</span>`;
+  el.textContent = `${ready.length} / ${sel.length} / ${state.tracks.length}`;
 }
 
 function metaPill(t: Track): string {

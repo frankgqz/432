@@ -56,8 +56,7 @@ export class Engine {
   private endGain: GainNode | null = null; // the end-of-song fade (below)
   private low: BiquadFilterNode | null = null; // the tone: bass side
   private high: BiquadFilterNode | null = null; // the tone: treble side
-  private conv: ConvolverNode | null = null; // the reverb's room (Frank 2026-12-23)
-  private verbSend: GainNode | null = null;
+  private verbSend: GainNode | null = null; // the reverb's send (Frank 2026-12-23)
   private el: HTMLAudioElement | null = null; // the song, as a media element
   private srcNode: MediaElementAudioSourceNode | null = null;
   private keep: HTMLAudioElement | null = null; // the silent keepalive (below)
@@ -117,7 +116,6 @@ export class Engine {
       this.endGain = endGain;
       this.low = low;
       this.high = high;
-      this.conv = conv;
       this.verbSend = verbSend;
       this.attachEl();
       this.attachKeepalive();

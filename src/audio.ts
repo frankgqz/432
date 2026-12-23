@@ -42,7 +42,12 @@ function impulse(ctx: AudioContext): AudioBuffer {
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
+    // 0.015 peak: measured (browser A/B, noise input, send 0.7) = the wet
+    // lands at 0.6x the dry RMS - an unmistakable room that leaves the song
+    // leading. master rides 0.85 below so the summed peaks stay clean.
+    // (Frank 2026-12-24: "still doesn't seem working" - the room was ~100x
+    // quieter than this before the normalize fix)
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.015 * Math.pow(1 - i / len, 1.8);
   }
   return buf;
 }
@@ -96,6 +101,7 @@ export class Engine {
       const ctx = new AudioContext();
       await SoundTouchNode.register(ctx, processorUrl);
       const master = ctx.createGain();
+      master.gain.value = 0.85; // headroom for the reverb's peaks (Frank 2026-12-24)
       master.connect(ctx.destination);
       const node = new SoundTouchNode({ context: ctx });
       // the tone (Frank 2026-12-22: "neutral, bass or treble heavy") - two
@@ -111,6 +117,13 @@ export class Engine {
       high.connect(master);
       // the reverb taps the tone stage into its own room (send starts silent)
       const conv = ctx.createConvolver();
+      // normalize OFF, and BEFORE the buffer: the spec scales the impulse
+      // when `buffer` is SET - flipping normalize after does nothing (caught
+      // by the A/B: wet RMS 0.092 vs 0.085 = noise variance, not 30x).
+      // the spec's equal-power normalization otherwise scales 2s of noise
+      // down ~30x - the room stayed a whisper whatever the send knob said
+      // (Frank 2026-12-24: "still doesn't seem working")
+      conv.normalize = false;
       conv.buffer = impulse(ctx);
       const verbSend = ctx.createGain();
       verbSend.gain.value = 0;

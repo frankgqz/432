@@ -168,6 +168,7 @@ function renderRows(): void {
   // poller all re-render this list - the input under the caret used to be
   // destroyed mid-word ("issue typing into the URL"). carry focus + caret
   // across the swap.
+  if (dragActive) return; // the drag owns the rows right now
   const ae = document.activeElement as HTMLInputElement | null;
   const carry = ae && ae.closest("#rows") && ae.dataset ? {
     attr: ae.dataset.name !== undefined ? "data-name" : ae.dataset.link !== undefined ? "data-link"
@@ -180,7 +181,7 @@ function renderRows(): void {
   $("rows").innerHTML = rows.map((t) => {
     const thumb = thumbOf(t.link);
     return `
-    <div class="card${t.wanted ? "" : " neg"}" data-id="${esc(t.id)}" draggable="true">
+    <div class="card${t.wanted ? "" : " neg"}" data-id="${esc(t.id)}">
       <div class="idcol">
         <input class="ord" data-ord="${esc(t.id)}" type="number" min="1" value="${t.ord || ""}" placeholder="\u2013" title="the order in the playlist">
         <input type="checkbox" class="sk" data-want="${esc(t.id)}"
@@ -208,6 +209,7 @@ function renderRows(): void {
               ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again">re-analyze</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
+              <button class="badge" data-rmlocal="${esc(t.id)}" title="drops the audio copy on THIS device - the row and the server file stay">remove from this device</button>
               <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
             </div>
           </div>
@@ -621,6 +623,17 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  if (d.rmlocal !== undefined) {
+    // the device-cache cleanup - the old long-press gesture, now in the
+    // menu (long-press became drag, Frank 2026-12-24)
+    const t = trackBy(d.rmlocal);
+    const fname = t ? (t.file || t.name + ".mp3") : "";
+    const rec = t ? cacheBy.get(fname) : undefined;
+    if (t && rec && confirm(`Remove "${t.name}" from this device?`)) {
+      void removeTrack(rec.id).then(() => { cacheBy.delete(fname); say("removed from this device"); });
+    }
+    return;
+  }
   if (el.id === "unlock") { unlock(); return; }
   if (el.id === "addtag") { addTag(); return; }
   if (el.id === "addbtn") { addSong(); return; }
@@ -703,56 +716,101 @@ document.addEventListener("change", (e) => {
   }
 });
 
-// long-press a photo = remove that song from THIS device (the old player's
-// gesture, kept for cache cleanup)
+// long-press a row = DRAG it into place (Frank 2026-12-24: "long press on a
+// song panel listing shouldn't be delete it should be drag"). one mechanism
+// for finger and mouse: hold 550ms, the row lifts, the finger orders it. a
+// movement before the hold completes cancels it, so scrolling the list never
+// drags by accident. the old long-press delete lives in the row menu now.
 let pressTimer = 0;
 let longFired = false;
+let dragActive = false;
+let dragCard: HTMLElement | null = null;
+let dragId = "";
+let pressX = 0;
+let pressY = 0;
+let dragStartY = 0;
+let holdPtr = 0;
+
 document.addEventListener("pointerdown", (e) => {
-  const th = (e.target as HTMLElement).closest(".thumb") as HTMLElement | null;
-  if (!th) return;
+  const card = (e.target as HTMLElement).closest(".card") as HTMLElement | null;
+  if (!card || dragActive || (e as PointerEvent).button > 0) return;
   longFired = false;
+  pressX = e.clientX;
+  pressY = e.clientY;
+  dragStartY = e.clientY;
+  holdPtr = e.pointerId;
+  dragCard = card;
   pressTimer = window.setTimeout(() => {
     longFired = true;
-    const card = th.closest(".card") as HTMLElement | null;
-    const t = card ? trackBy(card.dataset.id || "") : undefined;
-    const fname = t ? (t.file || t.name + ".mp3") : "";
-    const rec = t ? cacheBy.get(fname) : undefined;
-    if (t && rec && confirm(`Remove "${t.name}" from this device?`)) {
-      void removeTrack(rec.id).then(() => { cacheBy.delete(fname); say("removed from this device"); });
-    }
+    dragActive = true;
+    dragId = card.dataset.id || "";
+    card.classList.add("dragging");
+    try { card.setPointerCapture(holdPtr); } catch { /* not capturable */ }
   }, 550);
 });
-["pointerup", "pointercancel", "pointerleave"].forEach((k) =>
-  document.addEventListener(k, () => clearTimeout(pressTimer)));
-
-// drag to reorder (the card drags; drop lands before the target)
-let dragId = "";
-document.addEventListener("dragstart", (e) => {
-  const card = (e.target as HTMLElement).closest(".card") as HTMLElement | null;
-  if (!card) return;
-  dragId = card.dataset.id || "";
-  card.classList.add("dragging");
-  (e as DragEvent).dataTransfer?.setData("text/plain", dragId);
-});
-document.addEventListener("dragend", () => {
-  document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore"));
-  dragId = "";
-});
-document.addEventListener("dragover", (e) => {
-  if (!dragId) return;
+document.addEventListener("pointermove", (e) => {
+  // ONLY the held pointer may drag or cancel the hold - a stray real-mouse
+  // move (or a second finger) used to kill the pending press silently
+  if (e.pointerId !== holdPtr) return;
+  if (!dragActive) {
+    if (pressTimer && (Math.abs(e.clientX - pressX) > 8 || Math.abs(e.clientY - pressY) > 8)) {
+      clearTimeout(pressTimer);
+      pressTimer = 0;
+      dragCard = null;
+    }
+    return;
+  }
   e.preventDefault();
-  const card = (e.target as HTMLElement).closest(".card") as HTMLElement | null;
-  document.querySelectorAll(".card").forEach((c) => c.classList.toggle("dropbefore", c === card));
-});
-document.addEventListener("drop", (e) => {
-  if (!dragId) return;
-  e.preventDefault();
-  const card = (e.target as HTMLElement).closest(".card") as HTMLElement | null;
+  if (dragCard) dragCard.style.transform = `translateY(${e.clientY - dragStartY}px)`;
+  const under = cardAtY(e.clientY);
+  document.querySelectorAll(".card").forEach((c) =>
+    c.classList.toggle("dropbefore", !!under && c === under && c !== dragCard));
+}, { passive: false });
+document.addEventListener("pointerup", (e) => {
+  if (e.pointerId !== holdPtr) return;
+  clearTimeout(pressTimer);
+  pressTimer = 0;
+  if (!dragActive) { dragCard = null; return; }
   const t = trackBy(dragId);
-  const target = card ? trackBy(card.dataset.id || "") : undefined;
+  const under = cardAtY(e.clientY);
+  const target = under ? trackBy(under.dataset.id || "") : undefined;
+  dragActive = false;
+  if (dragCard) dragCard.style.transform = "";
+  document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore"));
+  dragCard = null;
   dragId = "";
   if (t && target && t !== target) moveTo(t, state.tracks.indexOf(target));
+  else renderRows();
 });
+["pointercancel", "pointerleave"].forEach((k) =>
+  document.addEventListener(k, (e) => {
+    if ((e as PointerEvent).pointerId !== holdPtr) return;
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+    if (!dragActive) return;
+    dragActive = false;
+    if (dragCard) dragCard.style.transform = "";
+    document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore"));
+    dragCard = null;
+    dragId = "";
+    renderRows();
+  }));
+// a held row must not open the browser's text-selection/callout menu
+document.addEventListener("contextmenu", (e) => {
+  if (dragActive || longFired) e.preventDefault();
+});
+// the drop target = the card whose midpoint sits nearest the pointer
+function cardAtY(y: number): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let bestD = Infinity;
+  document.querySelectorAll("#rows .card").forEach((c) => {
+    const el = c as HTMLElement;
+    const r = el.getBoundingClientRect();
+    const d = Math.abs(r.top + r.height / 2 - y);
+    if (d < bestD) { bestD = d; best = el; }
+  });
+  return best;
+}
 
 function addTag(): void {
   const tag = $in("newtag").value.trim().toLowerCase();

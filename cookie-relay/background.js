@@ -40,6 +40,10 @@ async function relay() {
     return { ok: false, why: "no token yet" };
   }
   try {
+    // keep the session WARM (Frank 2026-12-24): google rotates chips on an
+    // idle profile ("cookies have likely been rotated") - visiting with the
+    // session keeps it alive, and the fresh chips ride out in this export
+    await fetch("https://www.youtube.com/", { credentials: "include" }).catch(() => {});
     const cookies = await chrome.cookies.getAll({ domain: "youtube.com" });
     const res = await fetch(SERVER, {
       method: "POST",

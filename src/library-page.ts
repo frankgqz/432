@@ -164,6 +164,19 @@ function badgeFor(t: Track): string {
 
 function renderRows(): void {
   const rows = state.tracks.filter(visible);
+  // keep the typing hand steady (Frank 2026-12-24): saves, moves and the
+  // poller all re-render this list - the input under the caret used to be
+  // destroyed mid-word ("issue typing into the URL"). carry focus + caret
+  // across the swap.
+  const ae = document.activeElement as HTMLInputElement | null;
+  const carry = ae && ae.closest("#rows") && ae.dataset ? {
+    attr: ae.dataset.name !== undefined ? "data-name" : ae.dataset.link !== undefined ? "data-link"
+      : ae.dataset.ord !== undefined ? "data-ord" : ae.dataset.tagadd !== undefined ? "data-tagadd"
+      : ae.dataset.want !== undefined ? "data-want" : "",
+    id: ae.dataset.name ?? ae.dataset.link ?? ae.dataset.ord ?? ae.dataset.tagadd ?? ae.dataset.want ?? "",
+    start: ae.selectionStart,
+    end: ae.selectionEnd,
+  } : null;
   $("rows").innerHTML = rows.map((t) => {
     const thumb = thumbOf(t.link);
     return `
@@ -208,6 +221,14 @@ function renderRows(): void {
       </div>
     </div>`;
   }).join("") || `<div class="empty">nothing matches</div>`;
+
+  if (carry && carry.attr) {
+    const again = document.querySelector(`#rows [${carry.attr}="${CSS.escape(carry.id)}"]`) as HTMLInputElement | null;
+    if (again) {
+      again.focus();
+      try { again.setSelectionRange(carry.start ?? 0, carry.end ?? 0); } catch { /* number input */ }
+    }
+  }
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
   const inq = state.tracks.filter((t) => t.status === "queued" && t.requested).length;

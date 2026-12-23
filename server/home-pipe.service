@@ -1,0 +1,15 @@
+[Unit]
+Description=the home-exit straw's docker-side mouth (172.17.0.1:1080 -> 127.0.0.1:1080)
+After=network.target
+
+[Service]
+# the straw's port must pass the oci firewall for docker sources only
+# (rule #5 rejects everything new otherwise; 172.16/12 = docker ranges,
+# unreachable from the internet by routing)
+ExecStartPre=/bin/sh -c '/sbin/iptables -C INPUT -s 172.16.0.0/12 -p tcp --dport 1080 -j ACCEPT 2>/dev/null || /sbin/iptables -I INPUT -s 172.16.0.0/12 -p tcp --dport 1080 -j ACCEPT'
+ExecStart=/usr/bin/python3 /opt/home-pipe/pipe-relay.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

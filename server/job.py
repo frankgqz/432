@@ -45,6 +45,20 @@ def url_of(link):
     return "https://www.youtube.com/watch?v=" + s
 
 
+# the home-exit straw (Frank 2026-12-24): youtube's bot wall trusts home
+# ips - yt-dlp rides frank-pc's exit when the straw answers, and PROXY=""
+# falls back to direct. the container reaches the straw via the vm's
+# docker bridge (see server/pipe-relay.py).
+PROXY = os.environ.get("PROXY_URL", "socks5h://172.17.0.1:1080")
+
+
+def yerr(r):
+    # the ERROR line first - the old tail window cut the words that matter
+    txt = r.stderr or r.stdout or ""
+    errs = [ln for ln in txt.splitlines() if ln.startswith("ERROR")]
+    return (" | ".join(errs) or txt[-300:])[:400]
+
+
 def run(args, timeout=900):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
@@ -84,12 +98,18 @@ def main(payload):
     os.makedirs(work, exist_ok=True)
     print("-> " + str(t.get("name", ""))[:60], flush=True)
 
-    # 1. the audio, raw
+    # 1. the audio, raw - through the home-exit straw when it answers
+    #    (Frank 2026-12-24: youtube's bot wall trusts home ips), direct
+    #    as the graceful fallback when the pipe is down
     progress("downloading")
-    r = run(["yt-dlp", "-x", "--no-playlist", "--remote-components", "ejs:npm", *cookie_args(),
-             "-o", os.path.join(work, "audio.%(ext)s"), url_of(t.get("link"))])
+    base = ["yt-dlp", "-x", "--no-playlist", "--remote-components", "ejs:npm", *cookie_args(),
+            "-o", os.path.join(work, "audio.%(ext)s"), url_of(t.get("link"))]
+    r = run(["yt-dlp", "--proxy", PROXY] + base[1:]) if PROXY else run(base)
+    if r.returncode != 0 and PROXY:
+        print("straw down - retrying direct", flush=True)
+        r = run(base)
     if r.returncode != 0:
-        raise RuntimeError("yt-dlp: " + (r.stderr or r.stdout or "")[-200:])
+        raise RuntimeError("yt-dlp: " + yerr(r))
     src = [p for p in glob.glob(os.path.join(work, "audio.*")) if not p.endswith(".part")]
     if not src:
         raise RuntimeError("no audio came down")

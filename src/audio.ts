@@ -42,12 +42,11 @@ function impulse(ctx: AudioContext): AudioBuffer {
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
-    // 0.015 peak: measured (browser A/B, noise input, send 0.7) = the wet
-    // lands at 0.6x the dry RMS - an unmistakable room that leaves the song
-    // leading. master rides 0.85 below so the summed peaks stay clean.
-    // (Frank 2026-12-24: "still doesn't seem working" - the room was ~100x
-    // quieter than this before the normalize fix)
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.015 * Math.pow(1 - i / len, 1.8);
+    // 0.025 peak (Frank 2026-12-24: "bump up the effect, I still can't hear
+    // it"): wet ~0.9x the dry RMS = the room stands beside the song. master
+    // sits at 0.7 so the summed peaks stay clean - static, so the dynamics
+    // Frank wants survive (his volume knob is the real fader).
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.025 * Math.pow(1 - i / len, 1.8);
   }
   return buf;
 }
@@ -101,7 +100,7 @@ export class Engine {
       const ctx = new AudioContext();
       await SoundTouchNode.register(ctx, processorUrl);
       const master = ctx.createGain();
-      master.gain.value = 0.85; // headroom for the reverb's peaks (Frank 2026-12-24)
+      master.gain.value = 0.7; // headroom for a loud room's peaks (Frank 2026-12-24)
       master.connect(ctx.destination);
       const node = new SoundTouchNode({ context: ctx });
       // the tone (Frank 2026-12-22: "neutral, bass or treble heavy") - two

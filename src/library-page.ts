@@ -766,6 +766,15 @@ document.addEventListener("pointermove", (e) => {
   document.querySelectorAll(".card").forEach((c) =>
     c.classList.toggle("dropbefore", !!under && c === under && c !== dragCard));
 }, { passive: false });
+// a touch drag must silence the browser's own pan: pointermove's
+// preventDefault does NOT stop scrolling - only a non-passive touchmove
+// does (touch-action: none would kill list scrolling outright). the hold
+// keeps scrolling safe: a move before 550ms cancels the press and never
+// reaches this branch (Frank 2026-12-24: "only allows drag for a fraction
+// of a second before releasing")
+document.addEventListener("touchmove", (e) => {
+  if (dragActive) e.preventDefault();
+}, { passive: false });
 document.addEventListener("pointerup", (e) => {
   if (e.pointerId !== holdPtr) return;
   clearTimeout(pressTimer);

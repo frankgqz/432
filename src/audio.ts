@@ -42,7 +42,7 @@ function impulse(ctx: AudioContext): AudioBuffer {
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
   }
   return buf;
 }
@@ -102,10 +102,10 @@ export class Engine {
       // shelves after the pitch/tempo work, so the knob hears the same tilt
       const low = ctx.createBiquadFilter();
       low.type = "lowshelf";
-      low.frequency.value = 250;
+      low.frequency.value = 350;
       const high = ctx.createBiquadFilter();
       high.type = "highshelf";
-      high.frequency.value = 3200;
+      high.frequency.value = 2500;
       node.connect(low);
       low.connect(high);
       high.connect(master);
@@ -458,8 +458,11 @@ export class Engine {
     this.eqMode = mode;
     if (!this.low || !this.high || !this.ctx) return;
     const t = this.ctx.currentTime;
-    this.low.gain.setTargetAtTime(mode === "bass" ? 6 : mode === "treble" ? -2 : 0, t, 0.05);
-    this.high.gain.setTargetAtTime(mode === "treble" ? 6 : mode === "bass" ? -2 : 0, t, 0.05);
+    // Frank 2026-12-24: "barely notice it" - 10dB shelves (was 6) with a
+    // deeper counter-cut, and the corners sit where phone speakers carry
+    // real energy (350 / 2500, was 250 / 3200)
+    this.low.gain.setTargetAtTime(mode === "bass" ? 10 : mode === "treble" ? -4 : 0, t, 0.05);
+    this.high.gain.setTargetAtTime(mode === "treble" ? 10 : mode === "bass" ? -4 : 0, t, 0.05);
   }
 
   // the room knob (Frank 2026-12-23: "reverb toggle") - dry stays intact;
@@ -467,7 +470,7 @@ export class Engine {
   setReverb(on: boolean): void {
     this.reverbOn = on;
     if (!this.verbSend || !this.ctx) return;
-    this.verbSend.gain.setTargetAtTime(on ? 0.4 : 0, this.ctx.currentTime, 0.08);
+    this.verbSend.gain.setTargetAtTime(on ? 0.7 : 0, this.ctx.currentTime, 0.08);
   }
 
   // the end-of-song fade (Frank 2026-12-22: "fade out in between songs").

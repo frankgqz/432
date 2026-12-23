@@ -136,13 +136,25 @@ function renderChips(): void {
   dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
 }
 
+// re-analyze's answer lives HERE, not in the DOM (Frank 2026-12-23: "needs
+// a response visual on the shipped pill") - the poller re-renders rows and
+// would wipe a DOM-only state mid-measure
+const voteBusy = new Map<string, "busy" | "done" | "fail">();
+
 function badgeFor(t: Track): string {
   // live progress straight from the lane (Frank 2026-12-21: "see the progress")
   if (t.progress) {
     return `<button class="badge ${t.progress === "failed" ? "qoff" : "qon"}" title="the lane is on it">${esc(t.progress)}</button>`;
   }
   if (t.status === "shipped") {
-    return `<button class="badge shipped" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
+    const b = voteBusy.get(t.id);
+    if (b === "busy") {
+      return `<button class="badge shipped busy" title="measuring key, bpm and loudness">analyzing...</button>`;
+    }
+    if (b === "fail") {
+      return `<button class="badge shipped oops" title="could not measure - tap re-analyze to try again">failed</button>`;
+    }
+    return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
   return t.requested
@@ -357,7 +369,9 @@ async function playTrack(t: Track): Promise<void> {
 // song for votes -- can that be an option in downatrow") - the same
 // analyzers the heal lane runs; the results land in the row
 async function reanalyze(t: Track): Promise<void> {
-  say("analyzing...");
+  if (voteBusy.get(t.id) === "busy") return;   // one measure at a time per row
+  voteBusy.set(t.id, "busy");
+  renderRows();
   try {
     const fname = t.file || t.name + ".mp3";
     const got = await ensureAudio(fname);
@@ -368,11 +382,16 @@ async function reanalyze(t: Track): Promise<void> {
     t.bpm = v.bpm ?? null;
     t.lufs = v.lufs ?? null;
     saveNow(t);
+    voteBusy.set(t.id, "done");
     renderRows();
     say("votes refreshed");
   } catch {
+    voteBusy.set(t.id, "fail");
+    renderRows();
     say("could not analyze that song");
   }
+  // the answer settles back to the plain pill
+  setTimeout(() => { voteBusy.delete(t.id); renderRows(); }, 2600);
 }
 
 function playPlaylist(): Promise<void> {

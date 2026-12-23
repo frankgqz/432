@@ -27,7 +27,7 @@ h1 { font-size: 18px; margin: 0; letter-spacing: 0.02em; }
 input {
   background: #131318;
   border: 1px solid #2a2a33;
-  border-radius: 8px;
+  border-radius: 999px;
   color: #ececf1;
   font: inherit;
   padding: 5px 9px;
@@ -124,7 +124,7 @@ html, body {
   width: 92px;
   height: 52px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: 12px;
   background: #131318;
   border: 1px solid #2a2a33;
 }
@@ -152,7 +152,7 @@ html, body {
   top: calc(100% + 4px);
   background: #15161f;
   border: 1px solid #23232c;
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 4px;
   flex-direction: column;
   align-items: stretch;
@@ -201,10 +201,10 @@ html, body {
 .badge.shipped { color: #4a7fb5; border-color: #2c4a66; }
 .badge.qon { color: #3d8b57; border-color: #2c5138; }
 .badge.qoff { color: #6b6b78; border-color: #2a2a33; opacity: .65; }
-.nm, .tagadd, .ord { background: #15161f; border: 1px solid #23232c; border-radius: 6px; color: inherit; font: inherit; padding: 3px 6px; }
+.nm, .tagadd, .ord { background: #15161f; border: 1px solid #23232c; border-radius: 999px; color: inherit; font: inherit; padding: 3px 6px; }
 .nm { width: 100%; }
 .ord { width: 42px; text-align: center; }
-.u { width: 100%; background: #15161f; border: 1px solid #23232c; border-radius: 6px; color: inherit; font: inherit; padding: 3px 6px; }
+.u { width: 100%; background: #15161f; border: 1px solid #23232c; border-radius: 999px; color: inherit; font: inherit; padding: 3px 6px; }
 .tags { display: grid; grid-template-columns: 86px minmax(0, 1fr); column-gap: 8px; row-gap: 3px; align-items: center; margin-top: 0; }
 .pill { display: inline-flex; align-items: center; gap: 2px; background: #1c2233; border: 1px solid #2c4a66; color: #9fc0e0; border-radius: 999px; padding: 1px 3px 1px 8px; font-size: 10px; }
 .pillx { background: none; border: none; color: #6b6b78; cursor: pointer; font-size: 10px; padding: 0 3px; line-height: 1; }
@@ -256,5 +256,11 @@ html, body {
   100% { box-shadow: 0 0 0 9px rgba(61, 139, 87, 0); }
 }
 #rows .badge.oops { color: #b5544a; border-color: #6b2f2a; }
+/* the counts line shortens on phones (Frank 2026-12-24: "ready -> rdy on phone") */
+.w-short { display: none; }
+@media (max-width: 700px) {
+  .w-long { display: none; }
+  .w-short { display: inline; }
+}
 #lib { user-select: text; }
 #app { user-select: none; }

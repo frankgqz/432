@@ -134,6 +134,11 @@ export class Engine {
       this.verbSend = verbSend;
       this.attachEl();
       this.attachKeepalive();
+      // the knob intents were stored before these nodes existed (setEq/
+      // setReverb no-op without them) - apply them at BUILD too, or a saved
+      // "reverb on" plays dry on every fresh load (Frank 2026-12-24)
+      this.setEq(this.eqMode);
+      this.setReverb(this.reverbOn);
     }
     if (this.ctx.state === "suspended") {
       // NOT awaited: without a user gesture chrome leaves resume() pending

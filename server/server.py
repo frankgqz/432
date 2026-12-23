@@ -134,7 +134,9 @@ class Shelf(BaseHTTPRequestHandler):
         # never a generic fetch proxy)
         ok = bool(re.match(r"^https?://(www\.)?(youtube\.com/watch\?v=|youtu\.be/)", link)) \
             or bool(re.match(r"^[A-Za-z0-9_-]{11}$", link))
-        if not (t.get("name") and link and ok):
+        # id required: the job reports back to the row it belongs to - a
+        # headless kick without one mints junk rows per progress report
+        if not (t.get("name") and link and ok and t.get("id")):
             return self._send(400, b"bad track")
         # run detached: the job reports its own progress to the library api
         log = open("/app/job.log", "a")

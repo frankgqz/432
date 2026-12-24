@@ -373,7 +373,7 @@ async function playTrack(t: Track): Promise<void> {
     // row RE-downloads: the worker only kicks on an empty progress, so
     // the click clears the stale "failed" stamp (Frank 2026-12-22
     // "trying to redownload songs and it is not working smoothly")
-    const retry = t.progress === "failed";
+    const retry = (t.progress || "").startsWith("failed");
     if (!t.requested || retry) {
       t.requested = true;
       t.progress = "";
@@ -463,8 +463,13 @@ let pollTimer = 0;
 let expectUntil = 0; // covers the click -> first-stamp gap
 
 function inFlight(): boolean {
-  return Date.now() < expectUntil || state.tracks.some((t) =>
-    t.progress === "downloading" || t.progress === "converting" || t.progress === "uploading");
+  // PREFIX match, not exact: the badge now reads "downloading 40%" and an
+  // exact test stopped the poller mid-download (Frank 2026-12-25: "downloading
+  // no % yet") - the badge froze before the percent ever landed
+  return Date.now() < expectUntil || state.tracks.some((t) => {
+    const p = t.progress || "";
+    return p.startsWith("downloading") || p === "converting" || p === "uploading";
+  });
 }
 
 async function pollTick(): Promise<void> {
@@ -722,7 +727,14 @@ document.addEventListener("change", (e) => {
     t.secs = 0;
     // the votes go with the source (the server resets them on a url change)
     t.tuningCents = null; t.tuningConfidence = null; t.key = null; t.bpm = null; t.lufs = null;
+    // a new url = a new video: the old badge describes the OLD one (Frank
+    // 2026-12-25: "I enter new url. it doesn't clear the error or
+    // download?") - clear the stale stamp and re-request whenever this row
+    // ever wanted a download. opt-in stays: a never-requested row stays
+    // unrequested (the download button is still the door).
+    t.progress = "";
     if (t.status === "shipped") { t.status = "queued"; t.requested = true; }
+    else if (t.requested) { t.status = "queued"; }
     saveNow(t);
     renderRows();
     // the name follows the source ONLY when it was never customized (Frank

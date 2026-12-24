@@ -172,15 +172,19 @@ export default {
         const stmt = db.prepare(
           "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url) " +
             "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) ON CONFLICT(id) DO UPDATE SET " +
-            "name=?2, tags=?3, orig_url=COALESCE(tracks.orig_url, ?4), orig_title=?5, requested=?6, status=?7, ord=?8, secs=?9, file=?10, " +
+            "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, status=?7, ord=?8, secs=?9, file=?10, " +
             "owner=?11, bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, progress=?13, " +
-            // the votes travel with the ship; an edit that omits them keeps them
-            "tuningCents=COALESCE(?14, tuningCents), tuningConfidence=COALESCE(?15, tuningConfidence), " +
-            "songKey=COALESCE(?16, songKey), bpm=COALESCE(?17, bpm), lufs=COALESCE(?18, lufs), " +
-            // a replacement URL never deletes the original (Frank 2026-12-24:
-            // "with replacement urls it just overwrites the original -
-            // original deleted") - orig_url is write-once; the replacement
-            // lives in imported_url
+            // a pasted replacement URL IS a new video for this slot (Frank
+            // 2026-12-24: "new url pastes replace the original url and the
+            // original video - the new url video takes that slot -
+            // intentional") - so a URL change resets the votes (the lane
+            // re-measures from the new download), while any other edit keeps
+            // them (a name tweak must not drop the analysis)
+            "tuningCents=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?14 ELSE COALESCE(?14, tuningCents) END, " +
+            "tuningConfidence=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?15 ELSE COALESCE(?15, tuningConfidence) END, " +
+            "songKey=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?16 ELSE COALESCE(?16, songKey) END, " +
+            "bpm=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?17 ELSE COALESCE(?17, bpm) END, " +
+            "lufs=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?18 ELSE COALESCE(?18, lufs) END, " +
             "imported_url=CASE WHEN ?19 <> '' THEN ?19 ELSE tracks.imported_url END",
         );
         const tick = db.prepare(

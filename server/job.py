@@ -156,7 +156,18 @@ def main(payload):
         pass
 
     t["status"] = "shipped"
-    t["file"] = os.path.basename(master)
+    new_file = os.path.basename(master)
+    # the slot swap (Frank 2026-12-24: "the original video to be deleted and
+    # the new url video to take that slot") - the row's previous shelf file
+    # goes when the new one lands
+    old_file = str(t.get("file") or "")
+    if old_file and old_file != new_file:
+        try:
+            os.remove(os.path.join(SHELF, old_file))
+            print("old file removed: " + old_file, flush=True)
+        except OSError:
+            pass
+    t["file"] = new_file
     t["bytes"] = os.path.getsize(master)
     t["progress"] = ""
     report()

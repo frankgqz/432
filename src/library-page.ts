@@ -12,6 +12,7 @@ interface Track {
   name: string;
   tags: string[];
   link: string; // the full song url (any paste form resolves to it)
+  url?: string; // the current copy (a replacement paste lands here too)
   origTitle: string;
   ord: number;
   secs: number;
@@ -704,6 +705,12 @@ document.addEventListener("change", (e) => {
     const oldLink = t.link;
     t.link = normLink(el.value);
     el.value = t.link;
+    // THE SLOT SWAP (Frank 2026-12-24: "new url pastes replace the original
+    // url and the original video - the new url video takes that slot -
+    // intentional"): the current url follows the paste, the votes reset
+    // server-side (a new video = re-measure), and the old shelf file goes
+    // when the new one ships (job.py deletes the row's previous file).
+    t.url = t.link;
     t.secs = 0;
     if (t.status === "shipped") { t.status = "queued"; t.requested = true; }
     saveNow(t);

@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -106,6 +107,38 @@ def run(args, timeout=900):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
+def run_stream(args, on_line=None, timeout=900):
+    """run a command while its lines land, live - yt-dlp prints progress to
+    stderr and the badge wants it now, not after. same return shape as
+    run(), so yerr() never knows the difference."""
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, bufsize=1)
+    out, err = [], []
+
+    def pump(stream, bag):
+        for line in stream:
+            bag.append(line)
+            if on_line:
+                try:
+                    on_line(line)
+                except Exception:
+                    pass
+
+    threads = [threading.Thread(target=pump, args=(s, b), daemon=True)
+               for s, b in ((p.stdout, out), (p.stderr, err))]
+    for t in threads:
+        t.start()
+    try:
+        p.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+        raise
+    for t in threads:
+        t.join(3)
+    return subprocess.CompletedProcess(args, p.returncode, "".join(out), "".join(err))
+
+
 def analyze(path):
     # ffmpeg decodes the master to raw floats; deno runs the app's own
     # tuning/tempo/key/loudness analyzers (tuning.ts + loudness.ts) on it.
@@ -149,9 +182,23 @@ def main(payload):
     # read stall used to kill the whole job (Frank 2026-12-24: "songs are
     # failing to download again"). patience beats speed here.
     base = ["yt-dlp", "-x", "--no-playlist", "--remote-components", "ejs:npm",
-            "--format", "bestaudio/best", "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
+            "--newline", "--format", "bestaudio/best", "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
             "--extractor-retries", "3", *cookie_args(),
             "-o", os.path.join(work, "audio.%(ext)s"), fetch_url(t)]
+    # live percent on the badge (Frank 2026-12-25: "like downloading 40%").
+    # --newline keeps each progress update on its own line; report in 5%
+    # steps so one download never floods the API with 100 posts.
+    last = {"pct": -5}
+
+    def on_dl_line(line):
+        m = re.search(r"\[download\]\s+(\d{1,3}(?:\.\d+)?)%", line)
+        if not m:
+            return
+        pct = int(float(m.group(1)))
+        if pct >= last["pct"] + 5 or pct == 100:
+            last["pct"] = pct
+            progress("downloading %d%%" % pct)
+
     r = None
     if PROXY:
         # the bot wall is a DICE ROLL even through the home exit (Frank
@@ -159,14 +206,14 @@ def main(payload):
         # the next) - give the straw several honest attempts before the
         # direct fallback (which is walled anyway)
         for attempt in range(3):
-            r = run(["yt-dlp", "--proxy", PROXY] + base[1:])
+            r = run_stream(["yt-dlp", "--proxy", PROXY] + base[1:], on_dl_line)
             if r.returncode == 0:
                 break
             print("straw attempt %d: %s" % (attempt + 1, yerr(r)[:120]), flush=True)
             time.sleep(5 * (attempt + 1))
     if (r is None or r.returncode != 0) and PROXY:
         print("straw down - retrying direct", flush=True)
-        r = run(base)
+        r = run_stream(base, on_dl_line)
     if r is not None and r.returncode != 0 and "Sign in to confirm" in yerr(r):
         # the wall says our jar went stale - ask frank-pc's jar door for
         # the debug browser's current one and try once more. the wall IS
@@ -184,7 +231,7 @@ def main(payload):
                 pass
             print("jar door answered - retrying with fresh cookies", flush=True)
             args = swap_cookie(base, fresh)
-            r = run(["yt-dlp", "--proxy", PROXY] + args[1:]) if PROXY else run(args)
+            r = run_stream(["yt-dlp", "--proxy", PROXY] + args[1:], on_dl_line) if PROXY else run_stream(args, on_dl_line)
     if r is None or r.returncode != 0:
         raise RuntimeError("yt-dlp: " + (yerr(r) if r else "never ran"))
     src = [p for p in glob.glob(os.path.join(work, "audio.*")) if not p.endswith(".part")]

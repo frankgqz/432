@@ -148,7 +148,11 @@ const voteBusy = new Map<string, "busy" | "done" | "fail">();
 function badgeFor(t: Track): string {
   // live progress straight from the lane (Frank 2026-12-21: "see the progress")
   if (t.progress) {
-    return `<button class="badge ${t.progress.startsWith("failed") ? "qoff" : "qon"}" title="the lane is on it">${esc(t.progress)}</button>`;
+    // "downloading NN%" draws the fill bar too (Frank 2026-12-25)
+    const m = /^downloading\s+(\d+)%$/.exec(t.progress);
+    const pctCls = m ? " pct" : "";
+    const pctStyle = m ? ` style="--pct:${Math.min(100, parseInt(m[1], 10))}%"` : "";
+    return `<button class="badge ${t.progress.startsWith("failed") ? "qoff" : "qon"}${pctCls}"${pctStyle} title="the lane is on it">${esc(t.progress)}</button>`;
   }
   if (t.status === "shipped") {
     const b = voteBusy.get(t.id);

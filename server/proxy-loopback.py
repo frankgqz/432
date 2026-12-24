@@ -36,9 +36,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SOCKS_HOST, SOCKS_PORT = "127.0.0.1", 1080
 LOG = os.path.join(os.environ.get("TEMP", "."), "proxy-loopback.log")
+# npmjs.org = yt-dlp's ejs solver fetch (block it and every song 403s:
+# no solver -> no sig decrypt -> googlevideo refuses the stream)
 ALLOW = ("youtube.com", "youtube-nocookie.com", "youtu.be", "googlevideo.com",
          "ytimg.com", "ggpht.com", "googleapis.com", "google.com",
-         "googleusercontent.com", "gqz.app")
+         "googleusercontent.com", "gqz.app", "npmjs.org")
 
 JAR_HOST, JAR_PORT = "127.0.0.1", 18877
 CDP_VERSION = "http://127.0.0.1:9222/json/version"

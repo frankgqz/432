@@ -193,8 +193,14 @@ if __name__ == "__main__":
         print("job failed: " + str(e)[:200], flush=True)
         try:
             t = payload["track"]
-            # the badge says WHY (Frank: named causes, never a mystery)
-            t["progress"] = ("failed: " + str(e))[:120]
+            # the badge says WHY (Frank: named causes, never a mystery).
+            # the bot wall is not this song's fault - it means the cookie jar
+            # is stale (Frank 2026-12-25: "some kind of error ... with error
+            # code"): say so in plain words, the refresh is one command
+            # (server/cookie-push.py).
+            err = str(e)
+            t["progress"] = ("failed: cookie expired - needs a cookie refresh"
+                             if "Sign in to confirm" in err else "failed: " + err)[:120]
             token = payload.get("token", "")
             hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json",
                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}

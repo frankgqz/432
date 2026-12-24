@@ -151,7 +151,14 @@
  identity out). Maintenance = MANUAL: `Network.getAllCookies` via CDP ->
  youtube.com rows -> the relay's exact Netscape format -> POST
  https://audio.gqz.app/cookies (browser User-Agent mandatory — CF rule
- 1010). Refresh trigger: a job fails with "cookies are no longer valid".
+ 1010). Refresh trigger: a row badge says "failed: cookie expired"
+ (job.py maps the bot wall to exactly that). Fix = one command: export
+ the connect browser's jar (CDP `Network.getAllCookies` -> the
+ youtube/google rows, Netscape) and run
+ `python server/cookie-push.py jar.txt` from frank-pc — it pushes the
+ jar AND re-kicks the rows the wall stopped. No loop, no extension
+ (Frank 2026-12-25: "i would rather have no loops and extensions if not
+ necessary").
 - Walls that justify the whole door (probed 2026-12-24): chrome locks its
  cookie db from every outside reader while it runs (yt-dlp#7271 in the
  flesh); chromium cookie values are `v20` app-bound encrypted (2024+) —

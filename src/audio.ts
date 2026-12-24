@@ -269,6 +269,16 @@ export class Engine {
   // the crossfade (Frank 2026-12-23): stage the next song silently, then let
   // the two overlap xfade seconds. both ramps are SCHEDULED on the audio
   // thread - they survive a backgrounded tab, like the end fade.
+  // drop a staged crossfade incoming - the user unchecked it mid-arm
+  // (Frank 2026-12-24: unchecking the next song must skip it even here)
+  disarm(): void {
+    this.kill(this.el2, this.src2, this.elGain2, this.objUrl2);
+    this.el2 = null;
+    this.src2 = null;
+    this.elGain2 = null;
+    this.objUrl2 = null;
+  }
+
   armNext(blob: Blob): void {
     if (!this.ctx) return;
     this.kill(this.el2, this.src2, this.elGain2, this.objUrl2);

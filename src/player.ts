@@ -213,9 +213,21 @@ function refreshQueue(): void {
   if (!fresh.length) return;
   const curName = index >= 0 && items[index] ? items[index].name : null;
   const ni = curName ? fresh.findIndex((x) => x.name === curName) : -1;
+  // an ALREADY-armed crossfade target must drop too (Frank 2026-12-24:
+  // "uncheckbox the next song... skip that song") - even in the arm window
+  if (armedName && !fresh.some((x) => x.name === armedName)) {
+    engine.disarm();
+    armedIdx = -1;
+    armedName = "";
+    armedGot = null;
+  }
   if (index >= 0) index = ni >= 0 ? ni : Math.min(index, fresh.length - 1);
   items = fresh;
 }
+
+// the pages re-validate the queue at the checkbox itself, not only at the
+// next advance
+export function revalidateQueue(): void { refreshQueue(); }
 
 function next(): void {
   refreshQueue();

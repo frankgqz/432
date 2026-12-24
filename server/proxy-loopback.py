@@ -1,4 +1,5 @@
-"""the home-exit straw (Frank 2026-12-24): youtube's bot wall trusts home
+"""432 proxy loopback (Frank's name 2026-12-24, was "home-exit"): youtube's
+bot wall trusts home
 ips, not datacenter ones - so the shelf's yt-dlp borrows frank-pc's.
 
 two pieces, one process:
@@ -7,7 +8,8 @@ two pieces, one process:
      the vm's localhost:1080 becomes a straw whose only drinkable end is
      this machine's internet. nothing flows INTO this machine.
 
-runs at logon (scheduled task "HomeExit"). log: %TEMP%/home-exit.log
+runs at logon (Startup folder "432 proxy loopback.vbs"). log:
+%TEMP%/proxy-loopback.log
 """
 import os
 import socket
@@ -16,7 +18,7 @@ import subprocess
 import threading
 
 SOCKS_HOST, SOCKS_PORT = "127.0.0.1", 1080
-LOG = os.path.join(os.environ.get("TEMP", "."), "home-exit.log")
+LOG = os.path.join(os.environ.get("TEMP", "."), "proxy-loopback.log")
 
 
 def log(msg):
@@ -104,6 +106,6 @@ def tunnel():
 
 
 if __name__ == "__main__":
-    log("home-exit starting")
+    log("proxy-loopback starting")
     threading.Thread(target=tunnel, daemon=True).start()
     socks()

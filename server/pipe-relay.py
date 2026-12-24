@@ -1,15 +1,18 @@
 """the straw's mouth inside the docker room (Frank 2026-12-24).
 
-the reverse ssh tunnel lands on the vm's loopback (127.0.0.1:1080), but
-the shelf container lives on the docker bridge and cannot see loopback.
-this relays 172.17.0.1:1080 -> 127.0.0.1:1080: reachable only from the
-container network, never from the internet. systemd unit: home-pipe.
+the reverse ssh tunnel lands on the vm's loopback (127.0.0.1:1080 for the
+straw, 127.0.0.1:18877 for the jar door), but the shelf container lives on
+the docker bridge and cannot see loopback. this relays both:
+  172.17.0.1:1080  -> 127.0.0.1:1080   (the straw)
+  172.17.0.1:18877 -> 127.0.0.1:18877  (the jar door)
+reachable only from the container network, never from the internet.
+systemd unit: home-pipe.
 """
 import socket
 import threading
 
-LISTEN = ("172.17.0.1", 1080)
-UPSTREAM = ("127.0.0.1", 1080)
+PAIRS = [(("172.17.0.1", 1080), ("127.0.0.1", 1080)),
+         (("172.17.0.1", 18877), ("127.0.0.1", 18877))]
 
 
 def pipe(a, b):
@@ -29,9 +32,9 @@ def pipe(a, b):
                 pass
 
 
-def handle(c):
+def handle(c, upstream):
     try:
-        up = socket.create_connection(UPSTREAM, timeout=10)
+        up = socket.create_connection(upstream, timeout=10)
     except OSError:
         c.close()
         return
@@ -39,11 +42,18 @@ def handle(c):
     pipe(up, c)
 
 
-s = socket.socket()
-s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(LISTEN)
-s.listen(64)
-print("pipe-relay up on", LISTEN, "->", UPSTREAM, flush=True)
-while True:
-    c, _ = s.accept()
-    threading.Thread(target=handle, args=(c,), daemon=True).start()
+def serve(pair):
+    listen, upstream = pair
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(listen)
+    s.listen(64)
+    print("pipe-relay up on", listen, "->", upstream, flush=True)
+    while True:
+        c, _ = s.accept()
+        threading.Thread(target=handle, args=(c, upstream), daemon=True).start()
+
+
+for pair in PAIRS:
+    threading.Thread(target=serve, args=(pair,), daemon=False).start()
+threading.Event().wait()

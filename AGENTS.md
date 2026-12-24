@@ -163,6 +163,13 @@
  jar AND re-kicks the rows the wall stopped. No loop, no extension
  (Frank 2026-12-25: "i would rather have no loops and extensions if not
  necessary").
+- Auto-refresh (Frank 2026-12-25: "yes the listener pls"): the wall is
+  the TRIGGER. `job.py`, on "Sign in to confirm", fetches a fresh jar
+  from frank-pc's jar door (proxy-loopback.py piece 3, :18877 -> the
+  tunnel -> 172.17.0.1:18877, cookie-token gated, CDP
+  `Network.getAllCookies` -> youtube/google rows) and retries once,
+  persisting the jar. No timer, no loop. If fresh cookies STILL wall,
+  the debug browser's own fgqzai login is stale - sign in there.
 - Walls that justify the whole door (probed 2026-12-24): chrome locks its
  cookie db from every outside reader while it runs (yt-dlp#7271 in the
  flesh); chromium cookie values are `v20` app-bound encrypted (2024+) —

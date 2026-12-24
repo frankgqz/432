@@ -1,7 +1,10 @@
 import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
-import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, type PlayItem, type Loaded } from "./player";
+import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, type PlayItem, type Loaded } from "./player";
+// this page owns the rows, so it hands the player its LIVE list - the
+// queue then follows the checkboxes (Frank 2026-12-24)
+setQueueRefresher(() => playlistItems());
 import { tuningLabel } from "./tuning";
 
 interface Track {

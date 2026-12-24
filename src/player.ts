@@ -74,11 +74,15 @@ async function start(i: number): Promise<void> {
 // seconds"): the tail nears -> stage the next song's audio; the engine
 // starts the overlap on its own; here the walk simply moves.
 let armedIdx = -1;
+let armedName = "";
 let armedGot: Loaded | null = null;
 engine.onTail = (wall) => {
-  if (engine.xfade <= 0 || armedIdx >= 0 || index + 1 >= items.length) return;
+  if (engine.xfade <= 0 || armedIdx >= 0) return;
+  refreshQueue(); // the next-up must follow the checkboxes too
+  if (index + 1 >= items.length) return;
   if (wall <= engine.xfade + 4) {
     armedIdx = index + 1;
+    armedName = items[armedIdx].name;
     const want = armedIdx;
     items[want].load().then((got) => {
       if (armedIdx !== want) return; // a skip beat us
@@ -88,14 +92,17 @@ engine.onTail = (wall) => {
   }
 };
 engine.onCrossed = () => {
-  const i = armedIdx;
   const got = armedGot;
+  // resolve by NAME: the queue may have been re-checked between arming
+  // and crossing (an index would point at the wrong song then)
+  const i = items.findIndex((x) => x.name === armedName);
   armedIdx = -1;
+  armedName = "";
   armedGot = null;
-  if (i < 0 || !got) return;
-  index = i;
-  applyMeta(i, got);
-  void stamp(got, items[i]);
+  if (!got) return;
+  if (i >= 0) index = i;
+  applyMeta(index, got);
+  void stamp(got, items[index]);
 };
 
 async function stamp(got: Loaded, it: PlayItem): Promise<void> {
@@ -193,7 +200,25 @@ function updatePlayBtn(): void {
   $("play").innerHTML = engine.playing ? "❙❙" : "▶";
 }
 
+// the queue follows the CHECKBOXES live (Frank 2026-12-24: "when I uncheck
+// songs... in the car next and previous still has them") - items used to be
+// a snapshot from load time. the pages hand over their live list; a refresh
+// keeps the playing song's slot by name (if it left the playlist, its old
+// position does the talking).
+let queueRefresher: (() => PlayItem[]) | null = null;
+export function setQueueRefresher(fn: () => PlayItem[]): void { queueRefresher = fn; }
+function refreshQueue(): void {
+  if (!queueRefresher) return;
+  const fresh = queueRefresher();
+  if (!fresh.length) return;
+  const curName = index >= 0 && items[index] ? items[index].name : null;
+  const ni = curName ? fresh.findIndex((x) => x.name === curName) : -1;
+  if (index >= 0) index = ni >= 0 ? ni : Math.min(index, fresh.length - 1);
+  items = fresh;
+}
+
 function next(): void {
+  refreshQueue();
   if (items.length) {
     void playItem(items, (index + 1) % items.length)
       .catch((e) => console.warn("advance failed", e));
@@ -201,12 +226,15 @@ function next(): void {
 }
 function prev(): void {
   if (engine.position > 3) { engine.seek(0); return; }
+  refreshQueue();
   if (items.length) {
     void playItem(items, (index - 1 + items.length) % items.length)
       .catch((e) => console.warn("advance failed", e));
   }
 }
 engine.onEnded = next;
+// back on the tab = re-sync (the unchecking happened in the other view)
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshQueue(); });
 
 function fmtKey(): string { return engine.keySemis > 0 ? "+" + engine.keySemis : String(engine.keySemis); }
 function fmtBpm(): string {
@@ -232,6 +260,22 @@ function setMedia(): void {
   navigator.mediaSession.setActionHandler("pause", () => { engine.pause(); updatePlayBtn(); });
   navigator.mediaSession.setActionHandler("previoustrack", prev);
   navigator.mediaSession.setActionHandler("nexttrack", next);
+  // the car's ±10s buttons ride the SEEK actions, not the track skips
+  // (Frank 2026-12-24: "forward and back 10 second buttons not sure if
+  // they are wired") - they were not
+  navigator.mediaSession.setActionHandler("seekforward", (d) => {
+    const off = (d && d.seekOffset) || 10;
+    engine.seek(Math.min(engine.duration || engine.position + off, engine.position + off));
+    updatePlayBtn();
+  });
+  navigator.mediaSession.setActionHandler("seekbackward", (d) => {
+    const off = (d && d.seekOffset) || 10;
+    engine.seek(Math.max(0, engine.position - off));
+    updatePlayBtn();
+  });
+  navigator.mediaSession.setActionHandler("seekto", (d) => {
+    if (d && typeof d.seekTime === "number") { engine.seek(d.seekTime); updatePlayBtn(); }
+  });
 }
 
 function fmtTime(s: number): string {

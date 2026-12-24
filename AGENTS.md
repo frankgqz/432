@@ -121,7 +121,11 @@
   trusts home IPs; `main` is a datacenter IP). Three pieces:
   1. frank-pc `server/proxy-loopback.py` — loopback-only SOCKS
      127.0.0.1:1080 + supervised `ssh -N -R 1080:127.0.0.1:1080 main`
-     (re-dials every 5s). Auto-start: Startup folder
+     (re-dials every 5s). Allowlist (2026-12-25): the door dials ONLY
+     youtube/google/gqz.app hosts on 80/443, public IPs — so a
+     compromised `main` borrows the home IP but never reaches frank-pc's
+     :9222 CDP plane or the LAN. Refusals log `refused: host:port`.
+     Auto-start: Startup folder
      `432 proxy loopback.vbs`. Log: %TEMP%/proxy-loopback.log.
  2. `main` `home-pipe.service` (/opt/home-pipe/pipe-relay.py) — relays
  172.17.0.1:1080 -> 127.0.0.1:1080 for the container; its ExecStartPre

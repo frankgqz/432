@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 
 API = "https://432.gqz.app"
@@ -43,6 +44,14 @@ def url_of(link):
     if s.startswith("http"):
         return s
     return "https://www.youtube.com/watch?v=" + s
+
+
+def fetch_url(t):
+    # prefer the row's CURRENT url over the historical link/origUrl - the
+    # original can sit behind the bot wall while the current URL resolves
+    # (Frank 2026-12-24: the job fetched the walled original and died on
+    # "Sign in to confirm you're not a bot")
+    return url_of(t.get("url") or t.get("link") or t.get("origUrl"))
 
 
 # the home-exit straw (Frank 2026-12-24): youtube's bot wall trusts home
@@ -102,10 +111,26 @@ def main(payload):
     #    (Frank 2026-12-24: youtube's bot wall trusts home ips), direct
     #    as the graceful fallback when the pipe is down
     progress("downloading")
-    base = ["yt-dlp", "-x", "--no-playlist", "--remote-components", "ejs:npm", *cookie_args(),
-            "-o", os.path.join(work, "audio.%(ext)s"), url_of(t.get("link"))]
-    r = run(["yt-dlp", "--proxy", PROXY] + base[1:]) if PROXY else run(base)
-    if r.returncode != 0 and PROXY:
+    # the straw is slow and flaky by nature (the home line + the pipe) - one
+    # read stall used to kill the whole job (Frank 2026-12-24: "songs are
+    # failing to download again"). patience beats speed here.
+    base = ["yt-dlp", "-x", "--no-playlist", "--remote-components", "ejs:npm",
+            "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
+            "--extractor-retries", "3", *cookie_args(),
+            "-o", os.path.join(work, "audio.%(ext)s"), fetch_url(t)]
+    r = None
+    if PROXY:
+        # the bot wall is a DICE ROLL even through the home exit (Frank
+        # 2026-12-24: the same command passes on one attempt and walls on
+        # the next) - give the straw several honest attempts before the
+        # direct fallback (which is walled anyway)
+        for attempt in range(3):
+            r = run(["yt-dlp", "--proxy", PROXY] + base[1:])
+            if r.returncode == 0:
+                break
+            print("straw attempt %d: %s" % (attempt + 1, yerr(r)[:120]), flush=True)
+            time.sleep(5 * (attempt + 1))
+    if (r is None or r.returncode != 0) and PROXY:
         print("straw down - retrying direct", flush=True)
         r = run(base)
     if r.returncode != 0:
@@ -157,7 +182,8 @@ if __name__ == "__main__":
         print("job failed: " + str(e)[:200], flush=True)
         try:
             t = payload["track"]
-            t["progress"] = "failed"
+            # the badge says WHY (Frank: named causes, never a mystery)
+            t["progress"] = ("failed: " + str(e))[:120]
             token = payload.get("token", "")
             hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json",
                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}

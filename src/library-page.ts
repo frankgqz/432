@@ -147,7 +147,7 @@ const voteBusy = new Map<string, "busy" | "done" | "fail">();
 function badgeFor(t: Track): string {
   // live progress straight from the lane (Frank 2026-12-21: "see the progress")
   if (t.progress) {
-    return `<button class="badge ${t.progress === "failed" ? "qoff" : "qon"}" title="the lane is on it">${esc(t.progress)}</button>`;
+    return `<button class="badge ${t.progress.startsWith("failed") ? "qoff" : "qon"}" title="the lane is on it">${esc(t.progress)}</button>`;
   }
   if (t.status === "shipped") {
     const b = voteBusy.get(t.id);
@@ -209,7 +209,7 @@ function renderRows(): void {
             <button class="badge caret" data-menu="${esc(t.id)}" title="more actions">▾</button>
             <div class="menu">
               ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
-              ${t.status === "shipped" || t.progress === "failed" ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
+              ${t.status === "shipped" || (t.progress || "").startsWith("failed") ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again">re-analyze</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rmlocal="${esc(t.id)}" title="drops the audio copy on THIS device - the row and the server file stay">remove from this device</button>
@@ -593,7 +593,7 @@ document.addEventListener("click", (e) => {
     if (t) {
       t.requested = !t.requested;
       // re-requesting clears a stale failed stamp so the kick fires
-      if (t.requested && t.progress === "failed") t.progress = "";
+      if (t.requested && (t.progress || "").startsWith("failed")) t.progress = "";
       saveNow(t);
       renderRows();
     }

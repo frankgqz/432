@@ -116,12 +116,13 @@
  name>.mp3` -> stamps the row shipped (library token rides the trigger
  body). Votes (tuningCents/key/bpm/lufs) are stamped at download via deno
  `analyze.ts`. Measured ~20s direct, ~1min through the straw.
-- The home-exit straw (2026-12-24 — why: youtube's bot wall "Sign in to
- confirm you're not a bot" trusts home IPs; `main` is a datacenter IP).
- Three pieces:
- 1. frank-pc `server/home-exit.py` — loopback-only SOCKS 127.0.0.1:1080
- + supervised `ssh -N -R 1080:127.0.0.1:1080 main` (re-dials every 5s).
- Auto-start: Startup folder `home-exit.vbs`. Log: %TEMP%/home-exit.log.
+- The 432 proxy loopback (Frank's name 2026-12-24; was "home-exit" / the
+  straw — why: youtube's bot wall "Sign in to confirm you're not a bot"
+  trusts home IPs; `main` is a datacenter IP). Three pieces:
+  1. frank-pc `server/proxy-loopback.py` — loopback-only SOCKS
+     127.0.0.1:1080 + supervised `ssh -N -R 1080:127.0.0.1:1080 main`
+     (re-dials every 5s). Auto-start: Startup folder
+     `432 proxy loopback.vbs`. Log: %TEMP%/proxy-loopback.log.
  2. `main` `home-pipe.service` (/opt/home-pipe/pipe-relay.py) — relays
  172.17.0.1:1080 -> 127.0.0.1:1080 for the container; its ExecStartPre
  keeps an iptables ACCEPT scoped to 172.16.0.0/12 (OCI's input chain

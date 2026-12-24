@@ -61,6 +61,7 @@ export class Engine {
   private low: BiquadFilterNode | null = null; // the tone: bass side
   private high: BiquadFilterNode | null = null; // the tone: treble side
   private verbSend: GainNode | null = null; // the reverb's send (Frank 2026-12-23)
+  private room: GainNode | null = null; // the room's own headroom (Frank 2026-12-24)
   private el: HTMLAudioElement | null = null; // the song, as a media element
   private srcNode: MediaElementAudioSourceNode | null = null;
   private elGain: GainNode | null = null; // this element's own volume (the crossfade)
@@ -100,8 +101,15 @@ export class Engine {
       const ctx = new AudioContext();
       await SoundTouchNode.register(ctx, processorUrl);
       const master = ctx.createGain();
-      master.gain.value = 0.7; // headroom for a loud room's peaks (Frank 2026-12-24)
-      master.connect(ctx.destination);
+      master.gain.value = 1; // output level: the fades have their own nodes (endGain/trackGain)
+      // the room's headroom lives in its OWN node (Frank 2026-12-24: the 0.7
+      // on the master cost every song 3 dB even with the room OFF - "all the
+      // songs seem way quieter"). 0.7 only while the room is on; dry playback
+      // stays full.
+      const room = ctx.createGain();
+      room.gain.value = 1;
+      master.connect(room);
+      room.connect(ctx.destination);
       const node = new SoundTouchNode({ context: ctx });
       // the tone (Frank 2026-12-22: "neutral, bass or treble heavy") - two
       // shelves after the pitch/tempo work, so the knob hears the same tilt
@@ -144,6 +152,7 @@ export class Engine {
       this.low = low;
       this.high = high;
       this.verbSend = verbSend;
+      this.room = room;
       this.attachEl();
       this.attachKeepalive();
       // the knob intents were stored before these nodes existed (setEq/
@@ -483,6 +492,8 @@ export class Engine {
     this.reverbOn = on;
     if (!this.verbSend || !this.ctx) return;
     this.verbSend.gain.setTargetAtTime(on ? 0.7 : 0, this.ctx.currentTime, 0.08);
+    // headroom only where the wet sum can clip - the room node, never the master
+    if (this.room) this.room.gain.setTargetAtTime(on ? 0.7 : 1, this.ctx.currentTime, 0.08);
   }
 
   // the end-of-song fade (Frank 2026-12-22: "fade out in between songs").

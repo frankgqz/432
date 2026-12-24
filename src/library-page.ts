@@ -646,12 +646,16 @@ document.addEventListener("click", (e) => {
 document.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
   const d = el.dataset;
+  // the url is a COMMIT-ON-CHANGE field (the slot swap runs at blur/enter) -
+  // live-saving the raw paste here kept the row 'shipped' and landed an
+  // unresolved url (Frank 2026-12-24: "when changing url it says shipped
+  // incorrectly")
+  if (d.link !== undefined) return;
   const t = d.name !== undefined ? trackBy(d.name) : d.tags !== undefined ? trackBy(d.tags)
-    : d.link !== undefined ? trackBy(d.link) : d.ord !== undefined ? trackBy(d.ord) : undefined;
+    : d.ord !== undefined ? trackBy(d.ord) : undefined;
   if (t) {
     if (d.name !== undefined) t.name = el.value;
     if (d.tags !== undefined) t.tags = el.value.split(",").map((x) => x.trim()).filter(Boolean);
-    if (d.link !== undefined) t.link = el.value;
     if (d.ord !== undefined) t.ord = Number(el.value) || 0;
     saveRow(t);
     return;
@@ -712,6 +716,8 @@ document.addEventListener("change", (e) => {
     // when the new one ships (job.py deletes the row's previous file).
     t.url = t.link;
     t.secs = 0;
+    // the votes go with the source (the server resets them on a url change)
+    t.tuningCents = null; t.tuningConfidence = null; t.key = null; t.bpm = null; t.lufs = null;
     if (t.status === "shipped") { t.status = "queued"; t.requested = true; }
     saveNow(t);
     renderRows();

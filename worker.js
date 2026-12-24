@@ -170,13 +170,18 @@ export default {
           if ((used.b || 0) + est > 1073741824) return json({ error: "1GB storage limit reached" }, 403);
         }
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) ON CONFLICT(id) DO UPDATE SET " +
-            "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, status=?7, ord=?8, secs=?9, file=?10, " +
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) ON CONFLICT(id) DO UPDATE SET " +
+            "name=?2, tags=?3, orig_url=COALESCE(tracks.orig_url, ?4), orig_title=?5, requested=?6, status=?7, ord=?8, secs=?9, file=?10, " +
             "owner=?11, bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, progress=?13, " +
             // the votes travel with the ship; an edit that omits them keeps them
             "tuningCents=COALESCE(?14, tuningCents), tuningConfidence=COALESCE(?15, tuningConfidence), " +
-            "songKey=COALESCE(?16, songKey), bpm=COALESCE(?17, bpm), lufs=COALESCE(?18, lufs)",
+            "songKey=COALESCE(?16, songKey), bpm=COALESCE(?17, bpm), lufs=COALESCE(?18, lufs), " +
+            // a replacement URL never deletes the original (Frank 2026-12-24:
+            // "with replacement urls it just overwrites the original -
+            // original deleted") - orig_url is write-once; the replacement
+            // lives in imported_url
+            "imported_url=CASE WHEN ?19 <> '' THEN ?19 ELSE tracks.imported_url END",
         );
         const tick = db.prepare(
           "INSERT INTO playlist (user, id, wanted) VALUES (?1, ?2, ?3) ON CONFLICT(user, id) DO UPDATE SET wanted=?3",
@@ -220,6 +225,7 @@ export default {
             t.key == null ? null : String(t.key),
             t.bpm == null ? null : Number(t.bpm),
             t.lufs == null ? null : Number(t.lufs),
+            String(t.url || ""),
           ).run();
           // the download door: a fresh request (progress empty) goes straight
           // to the shelf's import job - no waiting for any tick (Frank

@@ -115,7 +115,7 @@ def main(payload):
     # read stall used to kill the whole job (Frank 2026-12-24: "songs are
     # failing to download again"). patience beats speed here.
     base = ["yt-dlp", "-x", "--no-playlist", "--remote-components", "ejs:npm",
-            "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
+            "--format", "bestaudio/best", "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
             "--extractor-retries", "3", *cookie_args(),
             "-o", os.path.join(work, "audio.%(ext)s"), fetch_url(t)]
     r = None

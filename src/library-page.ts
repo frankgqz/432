@@ -325,7 +325,7 @@ function metaPill(t: Track): string {
   const key = t.key ?? v?.key;
   const bpm = t.bpm ?? v?.bpm;
   const label = tuningLabel(confidence != null ? { cents: cents ?? 0, confidence } : undefined);
-  const parts = [t.secs ? mmss(t.secs) : "", key || "", bpm ? String(bpm) : "", label].filter(Boolean);
+  const parts = [t.secs ? mmss(t.secs) : "", key || "", bpm ? String(Math.round(bpm)) : "", label].filter(Boolean);
   return `<span class="badge tun${label === "432" ? " hot" : ""}">${parts.map(esc).join(" · ")}</span>`;
 }
 

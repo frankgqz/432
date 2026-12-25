@@ -165,7 +165,9 @@
 #eqBtn,
 #fadeBtn,
 #revBtn,
-#xfadeBtn {
+#xfadeBtn,
+#mixBtn,
+#bandBtn {
   /* .step pins width: 24px and the label then paints outside the
      box, hanging off the screen - width: auto is the fix */
   width: auto;

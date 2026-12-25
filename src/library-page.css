@@ -45,10 +45,16 @@ button {
   padding: 4px 12px;
   cursor: pointer;
 }
-button:hover { border-color: #4a7fb5; }
-.chip.on { background: #223349; border-color: #4a7fb5; }
+/* hover styling only for real pointers (Frank 2026-12-27: "3 states one is
+blue which doesn't operate correctly") - a tap on Android STICKS :hover, so
+the pill sat there with a blue ring looking like a broken third state */
+@media (hover: hover) {
+  button:hover { border-color: #4a7fb5; }
+}
 .chip.plus { background: #1d3a26; border-color: #3d8b57; }
-.chip.minus { background: #3a1d1d; border-color: #8b4a4a; text-decoration: line-through; opacity: .8; }
+/* red + minus is enough (Frank 2026-12-27: "red toggle doesn't need cross
+through, just red and minus is enough") */
+.chip.minus { background: #3a1d1d; border-color: #8b4a4a; }
 .chip .n { color: #6b6b78; margin-left: 5px; font-size: 10px; }
 .chip .x { color: #6b6b78; margin-left: 6px; font-size: 10px; }
 

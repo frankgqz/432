@@ -39,7 +39,6 @@ const state = {
   vocab: [] as string[],
   filterTags: new Map<string, Tri>(),
   q: "",
-  mode: "all" as "all" | "importing" | "skipped",
 };
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
@@ -108,14 +107,13 @@ async function api(path: string, init?: RequestInit): Promise<any> {
 
 // ---------- rendering ----------
 function visible(t: Track): boolean {
-  if (state.mode === "importing" && !t.wanted) return false;
-  if (state.mode === "skipped" && t.wanted) return false;
   if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.link)
     .toLowerCase().includes(state.q)) return false;
   const inc = [...state.filterTags.entries()].filter(([, v]) => v === 1).map(([k]) => k);
   const exc = [...state.filterTags.entries()].filter(([, v]) => v === -1).map(([k]) => k);
   const tags = allTags(t);
-  if (inc.length && !inc.some((tag) => tags.includes(tag))) return false;
+  // includes AND together (booru semantics - "+C +minor" = C minor songs)
+  if (!inc.every((tag) => tags.includes(tag))) return false;
   if (exc.some((tag) => tags.includes(tag))) return false;
   return true;
 }
@@ -132,24 +130,45 @@ function speedBand(b: number): string {
   if (b <= 210) return "150-210";
   return "over 210";
 }
+// 12 semitones (Frank 2026-12-27: "there's like 12 semitones not just abcdefg
+// like bflat csharp etc") - one pill per pitch class; the label carries both
+// spellings and flats fold into their sharp twin (Bb and A# are ONE pill)
+const SEMIS: Array<[string, string]> = [
+  ["~A", "A"], ["~A#", "A#/B♭"], ["~B", "B"], ["~C", "C"], ["~C#", "C#/D♭"],
+  ["~D", "D"], ["~D#", "D#/E♭"], ["~E", "E"], ["~F", "F"], ["~F#", "F#/G♭"],
+  ["~G", "G"], ["~G#", "G#/A♭"],
+];
+function pitchClass(k: string): string {
+  const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const s = k.trim();
+  const m = /^([A-Ga-g])/.exec(s);
+  if (!m) return "";
+  let n = [0, 2, 4, 5, 7, 9, 11]["CDEFGAB".indexOf(m[1].toUpperCase())];
+  const acc = s.slice(1, 2);
+  if (acc === "#") n += 1;
+  else if (acc === "b") n -= 1;
+  return names[((n % 12) + 12) % 12];
+}
 function virtTags(t: Track): string[] {
   const out: string[] = [t.status === "shipped" ? "~shipped" : "~unshipped"];
+  if (t.wanted) out.push("~playlist");
   const k = (t.key || "").trim();
   if (k && k !== "-") {
     out.push(/m$/i.test(k) ? "~minor" : "~major");
-    out.push("~" + k[0].toUpperCase());
+    const pc = pitchClass(k);
+    if (pc) out.push("~" + pc);
   }
   const b = t.bpm;
   if (typeof b === "number" && b > 0) out.push("~" + speedBand(b));
   return out;
 }
 function allTags(t: Track): string[] { return t.tags.concat(virtTags(t)); }
-// [id, label]: status, then key (major/minor + A-G), then the bpm ranges
+// [id, label]: status, then major/minor, the 12 semitones, then the bpm ranges
 const COMPUTED: Array<[string, string]> = [
+  ["~playlist", "playlist"],
   ["~shipped", "shipped"], ["~unshipped", "unshipped"],
   ["~major", "major"], ["~minor", "minor"],
-  ["~A", "A"], ["~B", "B"], ["~C", "C"], ["~D", "D"],
-  ["~E", "E"], ["~F", "F"], ["~G", "G"],
+  ...SEMIS,
   ["~under 50", "under 50"], ["~50-70", "50-70"], ["~70-100", "70-100"],
   ["~100-150", "100-150"], ["~150-210", "150-210"], ["~over 210", "over 210"],
 ];
@@ -159,10 +178,10 @@ function renderChips(): void {
   for (const t of state.tracks) for (const tag of allTags(t)) counts.set(tag, (counts.get(tag) || 0) + 1);
   // the list filters live WITH the tag bubbles - they are all filters
   // (Frank 2026-12-22: "bubbles, that go along with all the other bubbles")
-  const modes: Array<[string, string]> = [["all", "all"], ["importing", "playlist"], ["skipped", "non-playlist"]];
-  const modeHtml = modes.map(([m, label]) =>
-    `<button class="chip${state.mode === m ? " on" : ""}" data-mode="${m}" title="filter the list">${label}</button>`,
-  ).join("");
+  // one rule for every pill now (Frank 2026-12-27): tap = green + include,
+  // tap = red − exclude, tap = no filter. "all" is just the third-click
+  // state and "non-playlist" is playlist-red - so the mode radio (blue)
+  // collapsed into one plain pill
   const bubble = (id: string, label: string, del: boolean): string => {
     const st = state.filterTags.get(id);
     const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
@@ -171,7 +190,7 @@ function renderChips(): void {
       `<span class="n">${counts.get(id) || 0}</span>` +
       (del ? `<span class="x" data-del="${esc(id)}">x</span>` : "") + `</button>`;
   };
-  $("chips").innerHTML = modeHtml + COMPUTED.map(([id, label]) => bubble(id, label, false)).join("") +
+  $("chips").innerHTML = COMPUTED.map(([id, label]) => bubble(id, label, false)).join("") +
     state.vocab.map((tag) => bubble(tag, tag, true)).join("");
   const dl = $("taglist");
   dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
@@ -599,25 +618,27 @@ document.addEventListener("click", (e) => {
     if (t) { t.tags = t.tags.filter((x) => x !== tag); saveNow(t); renderRows(); }
     return;
   }
-  if (d.tag !== undefined && d.del === undefined) {
-    const cur = state.filterTags.get(d.tag);
-    if (cur === undefined) state.filterTags.set(d.tag, 1);
-    else if (cur === 1) state.filterTags.set(d.tag, -1);
-    else state.filterTags.delete(d.tag);
+  // chip taps resolve through closest() (Frank 2026-12-27: "3 states one is
+  // blue which doesn't operate correctly") - a tap on the count span landed
+  // on a child with no data-tag and did nothing at all while the sticky
+  // hover ring made the pill look switched-on
+  const chipDel = el.closest("[data-del]") as HTMLElement | null;
+  const chipTag = el.closest("[data-tag]") as HTMLElement | null;
+  if (chipTag !== null && chipDel === null) {
+    const tag = chipTag.dataset.tag!;
+    const cur = state.filterTags.get(tag);
+    if (cur === undefined) state.filterTags.set(tag, 1);
+    else if (cur === 1) state.filterTags.set(tag, -1);
+    else state.filterTags.delete(tag);
     render();
     return;
   }
-  if (d.del !== undefined) {
-    if (confirm(`drop "${d.del}" from the vocabulary? (track tags stay)`)) {
-      void api("/api/vocab", { method: "POST", body: JSON.stringify({ tag: d.del, op: "del" }) })
-        .then(() => { state.vocab = state.vocab.filter((x) => x !== d.del); render(); say("tag dropped"); });
+  if (chipDel !== null) {
+    const del = chipDel.dataset.del!;
+    if (confirm(`drop "${del}" from the vocabulary? (track tags stay)`)) {
+      void api("/api/vocab", { method: "POST", body: JSON.stringify({ tag: del, op: "del" }) })
+        .then(() => { state.vocab = state.vocab.filter((x) => x !== del); render(); say("tag dropped"); });
     }
-    return;
-  }
-  if (d.mode !== undefined) {
-    state.mode = d.mode as "all" | "importing" | "skipped";
-    document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b === el));
-    renderRows();
     return;
   }
   if (d.menu !== undefined) {

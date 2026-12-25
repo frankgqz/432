@@ -3,6 +3,7 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
+import { MIX_TARGETS, MIX_BOUNDS, mixRatio } from "./mix";
 import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
 
@@ -51,6 +52,8 @@ function applyMeta(i: number, got: Loaded): void {
   engine.setTrackLufs(got.lufs ?? null);
   curKey = got.key || "";
   paintKey();
+  curBpm = got.bpm ?? null;
+  if (mixIdx) applyMix();
   $("title").textContent = items[i].title;
   setMedia();
 }
@@ -284,9 +287,26 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 
 function fmtKey(): string { return engine.keySemis > 0 ? "+" + engine.keySemis : String(engine.keySemis); }
 function fmtBpm(): string {
-  // 1/16 steps (Frank 2026-12-22): 93.75% / 100% / 106.25% / 112.5% ...
-  return String(Math.round(engine.tempo * 1600) / 16) + "%";
+  // 1/16 steps (Frank 2026-12-22): 93.75% / 100% / 106.25% / 112.5% ... -
+  // the mix matcher lands between the steps, so those show one decimal
+  const neat = Math.abs(engine.tempo * 16 - Math.round(engine.tempo * 16)) < 1e-6;
+  return (neat ? String(Math.round(engine.tempo * 1600) / 16) : String(Math.round(engine.tempo * 1000) / 10)) + "%";
 }
+function applyMix(): void {
+  engine.setTempo(mixRatio(curBpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]));
+  $("bpmVal").textContent = fmtBpm();
+}
+function paintMix(): void {
+  $("mixBtn").textContent = "mix · " + (mixIdx ? String(MIX_TARGETS[mixIdx - 1]) : "off");
+  $("bandBtn").textContent = "band · " + (bandIdx ? Math.round(MIX_BOUNDS[bandIdx] * 100) + "%" : "∞");
+}
+
+// tempo matching (Frank 2026-12-27: "bpm for the purpose of the bpm
+// normilzation to be more around the mid range... a slight speed up or
+// decrease") - the mix toggle owns the tempo at each song start
+let mixIdx = 0;   // 0 = off, 1..3 = MIX_TARGETS
+let bandIdx = 0;  // MIX_BOUNDS order: ∞ / 4% / 8% / 20%
+let curBpm: number | null = null;
 
 // the sounding key after the KEY knob (Frank 2026-12-22: "say the actual key")
 let curKey = "";
@@ -357,6 +377,21 @@ export function initPlayer(): void {
   $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); paintKey(); };
   $("bpmUp").onclick = () => { engine.setTempo(engine.tempo + 0.0625); $("bpmVal").textContent = fmtBpm(); };
   $("bpmDown").onclick = () => { engine.setTempo(engine.tempo - 0.0625); $("bpmVal").textContent = fmtBpm(); };
+  $("mixBtn").onclick = () => {
+    mixIdx = (mixIdx + 1) % (MIX_TARGETS.length + 1);
+    localStorage.setItem("mix432", String(mixIdx));
+    paintMix();
+    if (mixIdx) applyMix();
+  };
+  $("bandBtn").onclick = () => {
+    bandIdx = (bandIdx + 1) % MIX_BOUNDS.length;
+    localStorage.setItem("band432", String(bandIdx));
+    paintMix();
+    if (mixIdx) applyMix();
+  };
+  mixIdx = Math.max(0, Math.min(MIX_TARGETS.length, Number(localStorage.getItem("mix432")) || 0));
+  bandIdx = Math.max(0, Math.min(MIX_BOUNDS.length - 1, Number(localStorage.getItem("band432")) || 0));
+  paintMix();
   // the tone: neutral / bass-heavy / treble-heavy (Frank 2026-12-22)
   const eqModes = ["flat", "bass", "treble"] as const;
   $("eqBtn").onclick = () => {

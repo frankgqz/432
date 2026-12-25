@@ -46,7 +46,7 @@
 
 /* the eq/fade pair rides its own line (Frank 2026-12-22) */
 #extras .knobs { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-#extras .subrow { display: flex; gap: 8px; justify-content: center; }
+#extras .subrow { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 
 /* the extras are a top-of-page affair: the bar alone when scrolled */
 #app.stuck #extras {

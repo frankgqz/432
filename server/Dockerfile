@@ -5,9 +5,9 @@ WORKDIR /app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir yt-dlp
+RUN pip install --no-cache-dir yt-dlp librosa pyloudnorm
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s -- -y
-COPY server.py job.py analyze.ts tuning.ts loudness.ts ./
+COPY server.py job.py analyze.py ./
 ENV SHELF_DIR=/shelf PORT=8080
 EXPOSE 8080
 CMD ["python", "server.py"]

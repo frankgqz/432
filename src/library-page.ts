@@ -271,10 +271,10 @@ function renderRows(): void {
             <div class="menu">
               ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
               ${t.status === "shipped" || (t.progress || "").startsWith("failed") ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
-              ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again">re-analyze</button>` : ""}
+              ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again (this device)">re-analyze</button>` : ""}
+              ${t.status === "shipped" ? `<button class="badge" data-svotes="${esc(t.id)}" title="measure key, bpm and loudness again (the server, librosa)">re-analyze (server)</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
-              <button class="badge" data-rmlocal="${esc(t.id)}" title="drops the audio copy on THIS device - the row and the server file stay">remove from this device</button>
-              <button class="badge" data-rm="${esc(t.id)}" title="removes the row AND the file on the server">remove</button>
+              <button class="badge" data-rm="${esc(t.id)}" title="removes the row, the server file AND this device's copy">remove</button>
             </div>
           </div>
         </div>
@@ -493,6 +493,35 @@ async function reanalyze(t: Track): Promise<void> {
   setTimeout(() => { voteBusy.delete(t.id); renderRows(); }, 2600);
 }
 
+// the accurate lane (Frank 2026-12-27: "re-analyze server as another
+// option") - the shelf box runs librosa on the file it already holds
+async function reanalyzeServer(t: Track): Promise<void> {
+  if (voteBusy.get(t.id) === "busy") return;
+  voteBusy.set(t.id, "busy");
+  renderRows();
+  try {
+    const fname = t.file || t.name + ".mp3";
+    const tok = localStorage.getItem(TK) || "";
+    const r = await fetch("/analyze/" + encodeURIComponent(fname), { method: "POST", headers: authH(tok) });
+    if (!r.ok) throw new Error("analyze " + r.status);
+    const v = await r.json();
+    t.tuningCents = v.tuningCents ?? null;
+    t.tuningConfidence = v.tuningConfidence ?? null;
+    t.key = v.key ?? null;
+    t.bpm = v.bpm ?? null;
+    t.lufs = v.lufs ?? null;
+    saveNow(t);
+    voteBusy.set(t.id, "done");
+    renderRows();
+    say("votes refreshed (server)");
+  } catch {
+    voteBusy.set(t.id, "fail");
+    renderRows();
+    say("server analysis failed");
+  }
+  setTimeout(() => { voteBusy.delete(t.id); renderRows(); }, 2600);
+}
+
 function playPlaylist(): Promise<void> {
   const list = playlistItems();
   if (!list.length) { say("nothing ready yet - tick load and download first"); return Promise.resolve(); }
@@ -707,22 +736,24 @@ document.addEventListener("click", (e) => {
     if (t) void reanalyze(t);
     return;
   }
-  if (d.rm !== undefined) {
-    const t = trackBy(d.rm);
-    if (t && confirm(`remove "${t.name}" from the library?`)) {
-      void api(`/api/library/item?id=${encodeURIComponent(t.id)}`, { method: "DELETE" })
-        .then(() => { state.tracks = state.tracks.filter((x) => x.id !== t.id); render(); say("removed"); });
-    }
+  if (d.svotes !== undefined) {
+    const t = trackBy(d.svotes);
+    if (t) void reanalyzeServer(t);
     return;
   }
-  if (d.rmlocal !== undefined) {
-    // the device-cache cleanup - the old long-press gesture, now in the
-    // menu (long-press became drag, Frank 2026-12-24)
-    const t = trackBy(d.rmlocal);
+  if (d.rm !== undefined) {
+    // ONE remove (Frank 2026-12-27: "only one option to remove - it also
+    // frees up space on phone"): row + server file + this device's copy
+    const t = trackBy(d.rm);
     const fname = t ? (t.file || t.name + ".mp3") : "";
     const rec = t ? cacheBy.get(fname) : undefined;
-    if (t && rec && confirm(`Remove "${t.name}" from this device?`)) {
-      void removeTrack(rec.id).then(() => { cacheBy.delete(fname); say("removed from this device"); });
+    if (t && confirm(`remove "${t.name}" from the library AND this device?`)) {
+      void api(`/api/library/item?id=${encodeURIComponent(t.id)}`, { method: "DELETE" })
+        .then(() => {
+          state.tracks = state.tracks.filter((x) => x.id !== t.id);
+          if (rec) return removeTrack(rec.id).then(() => cacheBy.delete(fname));
+        })
+        .then(() => { render(); say("removed"); });
     }
     return;
   }

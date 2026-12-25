@@ -122,6 +122,24 @@ class Shelf(BaseHTTPRequestHandler):
             return self._cookies(data)
         if not self._authorized():
             return self._deny()
+        if path == "/analyze":
+            # the accurate votes door (Frank 2026-12-27: "re-analyze
+            # server as another option") - librosa measures the shelf
+            # copy and answers with the download stamps' json shape
+            try:
+                payload = json.loads(data or b"{}")
+            except Exception:
+                return self._send(400, b"bad json")
+            name = str(payload.get("file") or "")
+            target = (SHELF / name).resolve()
+            if SHELF not in target.parents or not target.is_file():
+                return self._send(404, b"not found")
+            try:
+                from analyze import analyze_file
+                out = analyze_file(str(target))
+            except Exception as e:
+                return self._send(500, ("analyze failed: " + str(e)[:120]).encode())
+            return self._send(200, json.dumps(out).encode(), "application/json")
         if path != "/fetch":
             return self._send(404, b"not found")
         try:

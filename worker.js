@@ -86,6 +86,29 @@ export default {
         },
       });
     }
+    if (url.pathname.startsWith("/analyze/")) {
+      // the accurate votes lane (Frank 2026-12-27: "re-analyze server
+      // as another option") - the shelf runs librosa on the file it
+      // already holds and answers with the votes
+      if (!(await who(req, env))) return json({ error: "unauthorized" }, 401);
+      const name = decodeURIComponent(url.pathname.slice("/analyze/".length));
+      if (!/^[^/\\]+\.(mp3|flac|wav|m4a|ogg|opus|aac)$/i.test(name)) {
+        return json({ error: "bad name" }, 400);
+      }
+      const upstream = await fetch("https://audio.gqz.app/analyze", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + (env.SHELF_TOKEN || ""),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ file: name }),
+      });
+      const body = await upstream.text();
+      return new Response(body, {
+        status: upstream.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (!url.pathname.startsWith("/api/")) {
       return env.ASSETS.fetch(req); // static assets (also safe with run_worker_first)
     }

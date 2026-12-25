@@ -32,7 +32,7 @@
 - `worker.js` + D1 `432-library` — the API (rows, votes, playlists, the
  import door) behind both pages; `assets/main-<hash>.js` = the bundle.
 - `server/` — the shelf container on `main` (`server.py` import door +
- `job.py` pipeline + `analyze.ts` under deno) and the home-exit pieces.
+ `job.py` pipeline + `analyze.py` under librosa) and the home-exit pieces.
 
 ## Engine notes (the load-bearing facts)
 - `SoundTouchNode.register(ctx, processorUrl)` BEFORE `new SoundTouchNode({context})`.
@@ -80,8 +80,7 @@
  artifact after (the deployed-state law) — probe with a cache-busting
  query (index.html is max-age=0 and a raced load renders a mixed state).
 - Container on `main` (image `shelf-job`): code builds from
- /home/ubuntu/432-build (COPY server.py job.py analyze.ts tuning.ts
- loudness.ts). Recipe: `docker tag shelf-job shelf-job:rollback-<date>`
+ /home/ubuntu/432-build (COPY server.py job.py analyze.py). Recipe: `docker tag shelf-job shelf-job:rollback-<date>`
  -> copy the changed files -> `docker build -t shelf-job .` -> recreate the
  `432` container with the inspect-generated run script (env values never
  leave the VM: /tmp/run432.sh built from `docker inspect 432`). Binds:
@@ -114,8 +113,8 @@
  REQUIRES a row id — headless kicks can never mint rows) -> the
  container's `/app/job.py` does yt-dlp -> loudnorm(-20) -> `/shelf/<safe
  name>.mp3` -> stamps the row shipped (library token rides the trigger
- body). Votes (tuningCents/key/bpm/lufs) are stamped at download via deno
- `analyze.ts`. Measured ~20s direct, ~1min through the straw.
+ body). Votes (tuningCents/key/bpm/lufs) are stamped at download via librosa
+ `analyze.py`. Measured ~20s direct, ~1min through the straw.
 - The 432 proxy loopback (Frank's name 2026-12-24; was "home-exit" / the
   straw — why: youtube's bot wall "Sign in to confirm you're not a bot"
   trusts home IPs; `main` is a datacenter IP). Three pieces:

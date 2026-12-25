@@ -140,13 +140,11 @@ def run_stream(args, on_line=None, timeout=900):
 
 
 def analyze(path):
-    # ffmpeg decodes the master to raw floats; deno runs the app's own
-    # tuning/tempo/key/loudness analyzers (tuning.ts + loudness.ts) on it.
-    raw = subprocess.run(
-        ["ffmpeg", "-v", "quiet", "-i", path, "-f", "f32le", "-ac", "2", "-ar", "44100", "-"],
-        capture_output=True, check=True).stdout
-    r = subprocess.run(["deno", "run", "-A", "/app/analyze.ts"], input=raw, capture_output=True)
-    return json.loads((r.stdout or b"{}").decode() or "{}")
+    # librosa votes (Frank 2026-12-27: "swap main analyser to libraosa
+    # sure") - analyze.py measures the same four values the deno path
+    # used to print, straight off the master we just built
+    from analyze import analyze_file
+    return analyze_file(path)
 
 
 def main(payload):

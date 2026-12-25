@@ -207,6 +207,9 @@ function updatePlayBtn(): void {
 // position does the talking).
 let queueRefresher: (() => PlayItem[]) | null = null;
 export function setQueueRefresher(fn: () => PlayItem[]): void { queueRefresher = fn; }
+export function playingName(): string | null {
+  return index >= 0 && items[index] ? items[index].name : null;
+}
 function refreshQueue(): void {
   if (!queueRefresher) return;
   const fresh = queueRefresher();
@@ -220,6 +223,18 @@ function refreshQueue(): void {
     armedIdx = -1;
     armedName = "";
     armedGot = null;
+  }
+  if (index >= 0 && curName && ni < 0) {
+    // the playing song left the wanted list (a one-off preview, or it
+    // just got unchecked) - it STAYS in the queue while it sounds and
+    // drops at the next refresh, once the play head moved on (Frank
+    // 2026-12-27: play "without turning on the tick")
+    const keep = items[index];
+    const at = Math.min(index, fresh.length);
+    fresh.splice(at, 0, keep);
+    index = at;
+    items = fresh;
+    return;
   }
   if (index >= 0) index = ni >= 0 ? ni : Math.min(index, fresh.length - 1);
   items = fresh;

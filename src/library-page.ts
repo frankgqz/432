@@ -1,7 +1,7 @@
 import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
-import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, type PlayItem, type Loaded } from "./player";
+import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, type PlayItem, type Loaded } from "./player";
 // this page owns the rows, so it hands the player its LIVE list - the
 // queue then follows the checkboxes (Frank 2026-12-24)
 setQueueRefresher(() => playlistItems());
@@ -398,29 +398,31 @@ async function ensureAudio(fname: string): Promise<Loaded> {
   return { blob, cacheId: rec.id, tuningCents: null, tuningConfidence: null, lufs: null };
 }
 
+function toPlayItem(t: Track): PlayItem {
+  const fname = t.file || t.name + ".mp3";
+  return {
+    name: fname,
+    title: t.name,
+    load: async (): Promise<Loaded> => {
+      const got = await ensureAudio(fname);
+      // the row's download-time votes win (they end the analysis on play)
+      return {
+        ...got,
+        tuningCents: t.tuningCents ?? got.tuningCents ?? null,
+        tuningConfidence: t.tuningConfidence ?? got.tuningConfidence ?? null,
+        lufs: t.lufs ?? got.lufs ?? null,
+        key: t.key ?? got.key ?? null,
+        bpm: t.bpm ?? got.bpm ?? null,
+      };
+    },
+  };
+}
+
 function playlistItems(): PlayItem[] {
   return state.tracks
     .filter((t) => t.wanted && t.status === "shipped")
     .sort((a, b) => (a.ord || 0) - (b.ord || 0))
-    .map((t) => {
-      const fname = t.file || t.name + ".mp3";
-      return {
-        name: fname,
-        title: t.name,
-        load: async (): Promise<Loaded> => {
-          const got = await ensureAudio(fname);
-          // the row's download-time votes win (they end the analysis on play)
-          return {
-            ...got,
-            tuningCents: t.tuningCents ?? got.tuningCents ?? null,
-            tuningConfidence: t.tuningConfidence ?? got.tuningConfidence ?? null,
-            lufs: t.lufs ?? got.lufs ?? null,
-            key: t.key ?? got.key ?? null,
-            bpm: t.bpm ?? got.bpm ?? null,
-          };
-        },
-      };
-    });
+    .map(toPlayItem);
 }
 
 async function playTrack(t: Track): Promise<void> {
@@ -439,13 +441,23 @@ async function playTrack(t: Track): Promise<void> {
     } else say("already in the queue");
     return;
   }
-  if (!t.wanted) { t.wanted = true; saveNow(t); render(); } // playing = joining the playlist
   const fname = t.file || t.name + ".mp3";
   const list = playlistItems();
-  const i = list.findIndex((x) => x.name === fname);
+  let i = list.findIndex((x) => x.name === fname);
+  if (i < 0) {
+    // a one-off (Frank 2026-12-27: "click a song to play it that's not
+    // in the playlist... without turning on the tick") - it plays
+    // WITHOUT joining the playlist, and the playlist takes over after
+    // it: spliced right after whatever is playing so the next song
+    // stays the next song
+    const cur = playingName();
+    const at = cur ? list.findIndex((x) => x.name === cur) : -1;
+    i = at + 1;
+    list.splice(i, 0, toPlayItem(t));
+  }
   say("loading...");
   try {
-    await playItem(list, i >= 0 ? i : 0);
+    await playItem(list, i);
     say("");
   } catch {
     say("could not load that song");
@@ -649,7 +661,8 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.play !== undefined) {
-    // the play button = the photo tap: play it here (it joins the playlist)
+    // the play button = the photo tap: play it here (a one-off does NOT
+    // join the playlist - it plays and the playlist takes over)
     const t = trackBy(d.play);
     if (t) void playTrack(t);
     return;

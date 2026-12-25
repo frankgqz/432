@@ -19,6 +19,7 @@ h1 { font-size: 18px; margin: 0; letter-spacing: 0.02em; }
 [hidden] { display: none !important; }
 .card.dragging { opacity: .8; box-shadow: 0 10px 22px rgba(0, 0, 0, .4); cursor: grabbing; position: relative; z-index: 5; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .card.dropbefore { box-shadow: inset 0 2px 0 #4a7fb5; }
+.card.dropafter { box-shadow: inset 0 -2px 0 #4a7fb5; }
 .cap { font-size: 11px; color: #6b6b78; margin-bottom: 6px; }
 .hint { font-size: 11px; color: #6b6b78; }
 #counts { font-size: 11px; color: #6b6b78; }

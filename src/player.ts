@@ -3,8 +3,7 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
-import { analyzeTuningFromBuffer, analyzeKeyFromBuffer, analyzeTempoFromBuffer, transposeKey } from "./tuning";
-import { analyzeLufsFromBuffer } from "./loudness";
+import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
 
 export interface Loaded {
@@ -126,31 +125,24 @@ async function stamp(got: Loaded, it: PlayItem): Promise<void> {
   }
   try {
     const buf = await engine.bufferForAnalysis();
-    if (needTuning) {
-      try {
-        const tun = analyzeTuningFromBuffer(buf);
-        engine.setTrackCents(tun.cents);
-        void updateTuning(got.cacheId!, tun);
-        info.cents = tun.cents;
-        info.confidence = tun.confidence;
-      } catch { /* keep the ? */ }
+    // one worker round-trip for whatever is missing - this math used
+    // to block the page here too (Frank 2026-12-27)
+    const v = await measure(pcmOf(buf), buf.sampleRate);
+    if (needTuning && v.cents != null && v.confidence != null) {
+      engine.setTrackCents(v.cents);
+      void updateTuning(got.cacheId!, { cents: v.cents, confidence: v.confidence });
+      info.cents = v.cents;
+      info.confidence = v.confidence;
     }
-    if (needKeyBpm) {
+    if (needKeyBpm && v.key != null && v.bpm != null) {
       // the original key + tempo (Frank 2026-12-22: "yes please")
-      try {
-        const key = analyzeKeyFromBuffer(buf);
-        const bpm = analyzeTempoFromBuffer(buf);
-        void updateAnalysis(got.cacheId!, { key, bpm });
-        info.key = key || null;
-        info.bpm = bpm || null;
-      } catch { /* keep the ? */ }
+      void updateAnalysis(got.cacheId!, { key: v.key, bpm: v.bpm });
+      info.key = v.key || null;
+      info.bpm = v.bpm || null;
     }
-    if (needLufs) {
-      try {
-        const lufs = analyzeLufsFromBuffer(buf);
-        engine.setTrackLufs(lufs);
-        void updateLufs(got.cacheId!, lufs);
-      } catch { /* raw loudness */ }
+    if (needLufs && v.lufs != null) {
+      engine.setTrackLufs(v.lufs);
+      void updateLufs(got.cacheId!, v.lufs);
     }
     if (info.key) { curKey = info.key; paintKey(); }
     healHook?.(it.name, info);
@@ -168,18 +160,45 @@ export async function playItem(list: PlayItem[], i: number, viaSwap = true): Pro
   updatePlayBtn();
 }
 
+// the vote measurement runs in a WORKER (Frank 2026-12-27: "analysing
+// freezes other drop downs so I can not do other actions... in some
+// async way"). the decode stays on the main thread (native + async);
+// the number crunching is what froze the page for seconds per song. one
+// worker keeps measurements one at a time - the UI never waits on it.
+interface Measured {
+  cents: number | null; confidence: number | null;
+  key: string | null; bpm: number | null; lufs: number | null;
+}
+function pcmOf(buf: AudioBuffer): Float32Array[] {
+  const chans: Float32Array[] = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c).slice());
+  return chans;
+}
+let measurer: Worker | null = null;
+let measureSeq = 0;
+const pendingMeasures = new Map<number, (m: Measured) => void>();
+function measure(chans: Float32Array[], sampleRate: number): Promise<Measured> {
+  if (!measurer) {
+    measurer = new Worker(new URL("./analysis.worker.ts", import.meta.url), { type: "module" });
+    measurer.addEventListener("message", (e: MessageEvent) => {
+      const done = pendingMeasures.get(e.data.id);
+      if (done) { pendingMeasures.delete(e.data.id); done(e.data as Measured); }
+    });
+  }
+  const id = ++measureSeq;
+  return new Promise((resolve) => {
+    pendingMeasures.set(id, resolve);
+    measurer!.postMessage({ id, chans, sampleRate }, chans.map((c) => c.buffer as ArrayBuffer));
+  });
+}
+
 // measure a song's votes standalone (the row menu's re-analyze, Frank
-// 2026-12-23) - the same analyzers the heal lane runs, on its own context
+// 2026-12-23) - the same analyzers the heal lane runs
 export async function analyzeBlob(blob: Blob): Promise<AnalysisInfo & { lufs: number | null }> {
   const ac = new AudioContext();
   try {
     const buf = await ac.decodeAudioData(await blob.arrayBuffer());
-    const tun = analyzeTuningFromBuffer(buf);
-    return {
-      cents: tun.cents, confidence: tun.confidence,
-      key: analyzeKeyFromBuffer(buf), bpm: analyzeTempoFromBuffer(buf),
-      lufs: analyzeLufsFromBuffer(buf),
-    };
+    return await measure(pcmOf(buf), buf.sampleRate);
   } finally { void ac.close(); }
 }
 

@@ -599,11 +599,16 @@ function saveAll(): void {
 }
 
 function moveTo(t: Track, to: number): void {
+  // `to` = the slot BEFORE the row sitting at that index (to == length
+  // = the end). pulling the row out first shifts later slots down by
+  // one - the old code skipped that shift, so downward drops landed
+  // one row too low (Frank 2026-12-27: "snaps into position")
   const from = state.tracks.indexOf(t);
   if (from < 0) return;
-  const dest = Math.max(0, Math.min(state.tracks.length - 1, to));
+  let dest = Math.max(0, Math.min(state.tracks.length, to));
+  if (from < dest) dest -= 1;
   state.tracks.splice(from, 1);
-  state.tracks.splice(dest, 0, t);
+  state.tracks.splice(Math.max(0, Math.min(state.tracks.length, dest)), 0, t);
   renumber();
   render();
   saveAll();
@@ -867,9 +872,7 @@ document.addEventListener("pointermove", (e) => {
   }
   e.preventDefault();
   if (dragCard) dragCard.style.transform = `translateY(${e.clientY - dragStartY}px)`;
-  const under = cardAtY(e.clientY);
-  document.querySelectorAll(".card").forEach((c) =>
-    c.classList.toggle("dropbefore", !!under && c === under && c !== dragCard));
+  showSlot(slotAtY(e.clientY));
 }, { passive: false });
 // a touch drag must silence the browser's own pan: pointermove's
 // preventDefault does NOT stop scrolling - only a non-passive touchmove
@@ -886,15 +889,17 @@ document.addEventListener("pointerup", (e) => {
   pressTimer = 0;
   if (!dragActive) { dragCard = null; return; }
   const t = trackBy(dragId);
-  const under = cardAtY(e.clientY);
-  const target = under ? trackBy(under.dataset.id || "") : undefined;
+  const slot = slotAtY(e.clientY);
   dragActive = false;
   if (dragCard) dragCard.style.transform = "";
-  document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore"));
+  document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore", "dropafter"));
   dragCard = null;
   dragId = "";
-  if (t && target && t !== target) moveTo(t, state.tracks.indexOf(target));
-  else renderRows();
+  if (t) {
+    const from = state.tracks.indexOf(t);
+    if (slot !== from && slot !== from + 1) moveTo(t, slot);
+    else renderRows();
+  } else renderRows();
 });
 ["pointercancel", "pointerleave"].forEach((k) =>
   document.addEventListener(k, (e) => {
@@ -904,7 +909,7 @@ document.addEventListener("pointerup", (e) => {
     if (!dragActive) return;
     dragActive = false;
     if (dragCard) dragCard.style.transform = "";
-    document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore"));
+    document.querySelectorAll(".card").forEach((c) => c.classList.remove("dragging", "dropbefore", "dropafter"));
     dragCard = null;
     dragId = "";
     renderRows();
@@ -913,17 +918,33 @@ document.addEventListener("pointerup", (e) => {
 document.addEventListener("contextmenu", (e) => {
   if (dragActive || longFired) e.preventDefault();
 });
-// the drop target = the card whose midpoint sits nearest the pointer
-function cardAtY(y: number): HTMLElement | null {
-  let best: HTMLElement | null = null;
-  let bestD = Infinity;
-  document.querySelectorAll("#rows .card").forEach((c) => {
-    const el = c as HTMLElement;
-    const r = el.getBoundingClientRect();
-    const d = Math.abs(r.top + r.height / 2 - y);
-    if (d < bestD) { bestD = d; best = el; }
+// the drop slot = before the first row whose midpoint sits below the
+// pointer (below the last row = right after it). the DRAGGED card is
+// excluded: its rect follows the finger, so the old nearest-midpoint
+// search kept finding ITSELF - no confirmation line, and the drop
+// snapped back to where it started (Frank 2026-12-27: "there are places
+// where it is not a confirmation... snaps back to original position")
+function slotAtY(y: number): number {
+  const rows = [...document.querySelectorAll<HTMLElement>("#rows .card")]
+    .filter((c) => c !== dragCard);
+  for (const c of rows) {
+    const r = c.getBoundingClientRect();
+    const t = trackBy(c.dataset.id || "");
+    if (t && r.top + r.height / 2 > y) return state.tracks.indexOf(t);
+  }
+  const last = rows.length ? trackBy(rows[rows.length - 1].dataset.id || "") : undefined;
+  return last ? state.tracks.indexOf(last) + 1 : state.tracks.length;
+}
+// the gap the drop will land in: the line above the slot row, and the
+// line below the row above it (both mark the same gap)
+function showSlot(slot: number): void {
+  document.querySelectorAll<HTMLElement>("#rows .card").forEach((el) => {
+    if (el === dragCard) { el.classList.remove("dropbefore", "dropafter"); return; }
+    const t = trackBy(el.dataset.id || "");
+    const at = t ? state.tracks.indexOf(t) : -1;
+    el.classList.toggle("dropbefore", at === slot);
+    el.classList.toggle("dropafter", at === slot - 1);
   });
-  return best;
 }
 
 function addTag(): void {

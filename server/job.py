@@ -158,7 +158,7 @@ def main(payload):
     def report():
         try:
             req = urllib.request.Request(API + "/api/library",
-                                         data=json.dumps({"track": t}).encode(),
+                                         data=json.dumps({"track": t, "job": True}).encode(),
                                          method="POST", headers=hdr)
             urllib.request.urlopen(req, timeout=60).read()
         except Exception as e:
@@ -304,7 +304,7 @@ if __name__ == "__main__":
             hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json",
                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
             req = urllib.request.Request(API + "/api/library",
-                                         data=json.dumps({"track": t}).encode(),
+                                         data=json.dumps({"track": t, "job": True}).encode(),
                                          method="POST", headers=hdr)
             urllib.request.urlopen(req, timeout=60).read()
         except Exception as e2:

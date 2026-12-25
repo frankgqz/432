@@ -183,7 +183,6 @@ html, body {
   display: none;
 }
 .card.neg { background: #101014; }
-.card.neg .nm { text-decoration: line-through; opacity: .5; }
 .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cell input { width: 100%; font-size: 12px; }
 .cell .u { font-size: 12px; padding: 3px 6px; }

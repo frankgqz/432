@@ -54,7 +54,7 @@ def main(jar_path):
                 continue
             t["requested"] = True
             t["progress"] = ""
-            body = json.dumps({"track": t}).encode()
+            body = json.dumps({"track": t, "kick": True}).encode()
             urllib.request.urlopen(urllib.request.Request(
                 API + "/api/library", data=body, method="POST", headers=hdr), timeout=30).read()
             kicked += 1

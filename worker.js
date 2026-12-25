@@ -159,6 +159,64 @@ export default {
       // owner (or the admin). non-admin song storage is capped at 1GB.
       if (url.pathname === "/api/library" && req.method === "POST") {
         const body = await req.json();
+        // pipeline stamps (job.py / lane.py) write THEIR OWN columns only -
+        // a full-row echo clobbered whatever Frank changed mid-download
+        // (name, tags, the playlist tick -> "the title is crossed out",
+        // Frank 2026-12-26) and could un-ship a finished row ("songs
+        // redownload after download"). the guards keep queued writes from
+        // ever un-shipping a row or wiping a live progress stamp.
+        if (body.job) {
+          const jrows = body.tracks || (body.track ? [body.track] : []);
+          for (const t of jrows) {
+            const id = String(t.id || "");
+            const ex = await db.prepare(
+              "SELECT status, progress, file, secs FROM tracks WHERE id = ?1",
+            ).bind(id).first();
+            if (!ex) continue;
+            // a shipped row only ever accepts a shipped stamp - a stale
+            // queued/failed stamp from the other engine may not un-ship it
+            if (ex.status === "shipped" && t.status !== "shipped") continue;
+            await db.prepare(
+              "UPDATE tracks SET " +
+                "progress = CASE WHEN ?2 = '' AND ?3 <> 'shipped' THEN tracks.progress ELSE ?2 END, " +
+                "status = ?3, " +
+                "file = CASE WHEN ?4 = '' THEN tracks.file ELSE ?4 END, " +
+                "bytes = CASE WHEN ?5 > 0 THEN ?5 ELSE bytes END, " +
+                "secs = CASE WHEN ?6 > 0 THEN ?6 ELSE secs END, " +
+                "tuningCents = COALESCE(?7, tuningCents), tuningConfidence = COALESCE(?8, tuningConfidence), " +
+                "songKey = COALESCE(?9, songKey), bpm = COALESCE(?10, bpm), lufs = COALESCE(?11, lufs) " +
+                "WHERE id = ?1",
+            ).bind(
+              id,
+              String(t.progress ?? ""),
+              t.status === "shipped" ? "shipped" : "queued",
+              String(t.file || ""),
+              Number(t.bytes) || 0,
+              Number(t.secs) || 0,
+              t.tuningCents == null ? null : Number(t.tuningCents),
+              t.tuningConfidence == null ? null : Number(t.tuningConfidence),
+              t.key == null ? null : String(t.key),
+              t.bpm == null ? null : Number(t.bpm),
+              t.lufs == null ? null : Number(t.lufs),
+            ).run();
+          }
+          return json({ saved: jrows.length });
+        }
+        // reorder-only saves (the drag): ord and nothing else - a stale
+        // full-row echo used to re-kick queued rows and revert his ticks
+        if (body.orders) {
+          for (const o of body.orders) {
+            const id = String(o.id || "");
+            if (!id) continue;
+            if (!me.admin) {
+              const row = await db.prepare("SELECT owner FROM tracks WHERE id = ?1").bind(id).first();
+              if (row && row.owner !== me.email) continue;
+            }
+            await db.prepare("UPDATE tracks SET ord = ?2 WHERE id = ?1")
+              .bind(id, Number(o.ord) || 0).run();
+          }
+          return json({ saved: body.orders.length });
+        }
         const rows = body.tracks || (body.track ? [body.track] : []);
         if (!rows.length) return json({ error: "no rows" }, 400);
         if (!me.admin && body.track) {
@@ -172,8 +230,17 @@ export default {
         const stmt = db.prepare(
           "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url) " +
             "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) ON CONFLICT(id) DO UPDATE SET " +
-            "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, status=?7, ord=?8, secs=?9, file=?10, " +
-            "owner=?11, bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, progress=?13, " +
+            "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, " +
+            // a plain save may never un-ship a row or clear a live stamp -
+            // only an explicit download request (?20) may (Frank 2026-12-26:
+            // "why do some songs after download redownload" - a stale echo
+            // from the other device/lane used to flip shipped rows back to
+            // queued and kick the whole download again)
+            "status=CASE WHEN ?20 = 1 THEN ?7 ELSE tracks.status END, " +
+            "ord=?8, secs=CASE WHEN ?20 = 1 THEN ?9 WHEN ?9 > 0 THEN ?9 ELSE tracks.secs END, " +
+            "file=CASE WHEN ?20 = 1 THEN ?10 ELSE tracks.file END, " +
+            "owner=?11, bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, " +
+            "progress=CASE WHEN ?20 = 1 THEN ?13 ELSE tracks.progress END, " +
             // a pasted replacement URL IS a new video for this slot (Frank
             // 2026-12-24: "new url pastes replace the original url and the
             // original video - the new url video takes that slot -
@@ -202,7 +269,11 @@ export default {
           // track (Frank 2026-12-22: "custom names get wiped by the official
           // name if a track is redownloaded/shipped") - the wipe happens at
           // the request, so the shelf file also gets named after the source.
-          const willKick = t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
+          // body.kick = the download intent flag: only the download button,
+          // redownload, retry or a url swap may move download state or kick
+          // a job - a rename/tag/tick/reorder save never starts a download
+          // (Frank 2026-12-26: "why do some songs after download redownload")
+          const willKick = body.kick === true && t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
           if (willKick) {
             const official = await officialTitle(String(t.link || t.origUrl || t.url || ""));
             if (official) {
@@ -230,11 +301,12 @@ export default {
             t.bpm == null ? null : Number(t.bpm),
             t.lufs == null ? null : Number(t.lufs),
             String(t.url || ""),
+            body.kick ? 1 : 0,
           ).run();
           // the download door: a fresh request (progress empty) goes straight
           // to the shelf's import job - no waiting for any tick (Frank
           // 2026-12-22: "when I click download, it directly downloads")
-          if (t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url)) {
+          if (willKick) {
             kicked.push({ ...t, id });
           }
         }
@@ -255,10 +327,15 @@ export default {
 
       if (url.pathname === "/api/library/item" && req.method === "DELETE") {
         const id = url.searchParams.get("id");
-        const row = await db.prepare("SELECT name, owner FROM tracks WHERE id = ?1").bind(id).first();
+        const row = await db.prepare("SELECT name, owner, file FROM tracks WHERE id = ?1").bind(id).first();
         if (!row) return json({ deleted: 0 });
         if (!me.admin && row.owner !== me.email) return json({ error: "not your row" }, 403);
-        await db.prepare("INSERT INTO purges (name) VALUES (?1) ON CONFLICT(name) DO NOTHING").bind(row.name).run();
+        // the shelf file is named after the source AT DOWNLOAD time - purge by
+        // that name (t.file), not the row's current title, or a rename (names
+        // now track the source) orphans the audio on the shelf
+        const shelf = String(row.file || "").replace(/\.mp3$/i, "");
+        await db.prepare("INSERT INTO purges (name) VALUES (?1) ON CONFLICT(name) DO NOTHING")
+          .bind(shelf || row.name).run();
         await db.prepare("DELETE FROM tracks WHERE id = ?1").bind(id).run();
         await db.prepare("DELETE FROM playlist WHERE id = ?1").bind(id).run();
         return json({ deleted: 1, purge: row.name });

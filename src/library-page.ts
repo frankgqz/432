@@ -114,28 +114,65 @@ function visible(t: Track): boolean {
     .toLowerCase().includes(state.q)) return false;
   const inc = [...state.filterTags.entries()].filter(([, v]) => v === 1).map(([k]) => k);
   const exc = [...state.filterTags.entries()].filter(([, v]) => v === -1).map(([k]) => k);
-  if (inc.length && !inc.some((tag) => t.tags.includes(tag))) return false;
-  if (exc.some((tag) => t.tags.includes(tag))) return false;
+  const tags = allTags(t);
+  if (inc.length && !inc.some((tag) => tags.includes(tag))) return false;
+  if (exc.some((tag) => tags.includes(tag))) return false;
   return true;
 }
 
+// ---------- computed chips (Frank 2026-12-26: "shipped unshipped, tags for
+// song key and song speed -- a couple (by range)") - booru-style filters
+// DERIVED from the row (status, key, bpm), never stored as tags. the ~
+// prefix keeps them clear of user tag words.
+function speedBand(b: number): string {
+  if (b < 50) return "under 50";
+  if (b < 70) return "50-70";
+  if (b < 100) return "70-100";
+  if (b < 150) return "100-150";
+  if (b <= 210) return "150-210";
+  return "over 210";
+}
+function virtTags(t: Track): string[] {
+  const out: string[] = [t.status === "shipped" ? "~shipped" : "~unshipped"];
+  const k = (t.key || "").trim();
+  if (k && k !== "-") {
+    out.push(/m$/i.test(k) ? "~minor" : "~major");
+    out.push("~" + k[0].toUpperCase());
+  }
+  const b = t.bpm;
+  if (typeof b === "number" && b > 0) out.push("~" + speedBand(b));
+  return out;
+}
+function allTags(t: Track): string[] { return t.tags.concat(virtTags(t)); }
+// [id, label]: status, then key (major/minor + A-G), then the bpm ranges
+const COMPUTED: Array<[string, string]> = [
+  ["~shipped", "shipped"], ["~unshipped", "unshipped"],
+  ["~major", "major"], ["~minor", "minor"],
+  ["~A", "A"], ["~B", "B"], ["~C", "C"], ["~D", "D"],
+  ["~E", "E"], ["~F", "F"], ["~G", "G"],
+  ["~under 50", "under 50"], ["~50-70", "50-70"], ["~70-100", "70-100"],
+  ["~100-150", "100-150"], ["~150-210", "150-210"], ["~over 210", "over 210"],
+];
+
 function renderChips(): void {
   const counts = new Map<string, number>();
-  for (const t of state.tracks) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
+  for (const t of state.tracks) for (const tag of allTags(t)) counts.set(tag, (counts.get(tag) || 0) + 1);
   // the list filters live WITH the tag bubbles - they are all filters
   // (Frank 2026-12-22: "bubbles, that go along with all the other bubbles")
   const modes: Array<[string, string]> = [["all", "all"], ["importing", "playlist"], ["skipped", "non-playlist"]];
   const modeHtml = modes.map(([m, label]) =>
     `<button class="chip${state.mode === m ? " on" : ""}" data-mode="${m}" title="filter the list">${label}</button>`,
   ).join("");
-  $("chips").innerHTML = modeHtml + state.vocab.map((tag) => {
-    const st = state.filterTags.get(tag);
+  const bubble = (id: string, label: string, del: boolean): string => {
+    const st = state.filterTags.get(id);
     const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
     const mark = st === 1 ? "+" : st === -1 ? "\u2212" : "";
-    return `<button class="chip${cls}" data-tag="${esc(tag)}">${mark} ${esc(tag)}` +
-      `<span class="n">${counts.get(tag) || 0}</span>` +
-      `<span class="x" data-del="${esc(tag)}">x</span></button>`;
-  }).join("");
+    return `<button class="chip${cls}" data-tag="${esc(id)}">${mark} ${esc(label)}` +
+      `<span class="n">${counts.get(id) || 0}</span>` +
+      (del ? `<span class="x" data-del="${esc(id)}">x</span>` : "") + `</button>`;
+  };
+  $("chips").innerHTML = modeHtml + COMPUTED.map(([id, label]) => bubble(id, label, false)).join("") +
+    state.vocab.map((tag) => bubble(tag, tag, true)).join("");
   const dl = $("taglist");
   dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
 }
@@ -377,7 +414,7 @@ async function playTrack(t: Track): Promise<void> {
     if (!t.requested || retry) {
       t.requested = true;
       t.progress = "";
-      saveNow(t);
+      saveNow(t, true);
       renderRows();
       say(retry ? "retrying download" : "download requested");
     } else say("already in the queue");
@@ -446,10 +483,10 @@ function saveRow(t: Track): void {
 
 // discrete actions (blur/enter, clicks) hit the database NOW - the old
 // debounce could lose an edit to a quick refresh (Frank's report)
-function saveNow(t: Track): void {
+function saveNow(t: Track, kick = false): void {
   window.clearTimeout(pending.get(t.id));
   pending.delete(t.id);
-  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
+  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, kick }) })
     .then(() => say("saved"))
     .catch(() => say("save failed"));
   if (t.requested && t.status !== "shipped") startPolling();
@@ -522,7 +559,10 @@ function trackBy(id: string): Track | undefined {
 function renumber(): void { state.tracks.forEach((t, i) => { t.ord = i + 1; }); }
 
 function saveAll(): void {
-  void api("/api/library", { method: "POST", body: JSON.stringify({ tracks: state.tracks }) })
+  // a reorder sends ONLY the order (Frank 2026-12-26) - the old full-row
+  // echo re-kicked queued rows and reverted names and ticks from stale
+  // copies on the other device
+  void api("/api/library", { method: "POST", body: JSON.stringify({ orders: state.tracks.map((t) => ({ id: t.id, ord: t.ord })) }) })
     .then(() => say("order saved"))
     .catch(() => say("save failed"));
 }
@@ -604,7 +644,7 @@ document.addEventListener("click", (e) => {
       t.requested = !t.requested;
       // re-requesting clears a stale failed stamp so the kick fires
       if (t.requested && (t.progress || "").startsWith("failed")) t.progress = "";
-      saveNow(t);
+      saveNow(t, t.requested);
       renderRows();
     }
     return;
@@ -617,7 +657,7 @@ document.addEventListener("click", (e) => {
       t.requested = true;
       t.progress = "";
       if (t.status === "shipped") t.status = "queued";
-      saveNow(t);
+      saveNow(t, true);
       renderRows();
       say("redownload requested");
     }
@@ -715,7 +755,6 @@ document.addEventListener("change", (e) => {
     // stale duration blanks (the lane refills it from the new link), and a
     // shipped row re-queues WITH the download re-requested (its old file
     // stale). saved immediately - no debounce race with a refresh.
-    const oldLink = t.link;
     t.link = normLink(el.value);
     el.value = t.link;
     // THE SLOT SWAP (Frank 2026-12-24: "new url pastes replace the original
@@ -735,15 +774,15 @@ document.addEventListener("change", (e) => {
     t.progress = "";
     if (t.status === "shipped") { t.status = "queued"; t.requested = true; }
     else if (t.requested) { t.status = "queued"; }
-    saveNow(t);
+    saveNow(t, true);
     renderRows();
-    // the name follows the source ONLY when it was never customized (Frank
-    // 2026-12-22: "re/shipping re-updates the name from a custom name") -
-    // if the old link's title equals the current name, the name was auto and
-    // the new source may retitle it. a custom name always survives.
-    void Promise.all([fetchTitle(oldLink), fetchTitle(t.link)]).then(([oldTitle, title]) => {
-      const wasAuto = !t.name || !oldTitle || t.name === oldTitle;
-      if (title && wasAuto && t.name !== title) { t.name = title; saveNow(t); renderRows(); }
+    // names track the source (Frank 2026-12-26: "on new song or redownload
+    // the songs name should update to the factory name") - a pasted url
+    // retitles the row to the new video, origTitle goes with it (it used to
+    // keep the OLD video's title after a swap), and his own renames live
+    // until the next event (new url / redownload).
+    void fetchTitle(t.link).then((title) => {
+      if (title && t.name !== title) { t.name = title; t.origTitle = title; saveNow(t); renderRows(); }
     });
   }
 });
@@ -873,12 +912,13 @@ function addSong(): void {
       state.tracks.push(t);
       $in("addurl").value = ""; $in("addname").value = ""; $in("addtags").value = "";
       render(); say("added");
-      // the official title fills an EMPTY name only (Frank 2026-12-22:
-      // "custom names don't survive reshipping") - a typed name is his.
+      // the factory name WINS at add time (Frank 2026-12-26: "on new song
+      // ... the songs name should update to the factory name") - the name
+      // box is for rows without a url, or a fallback when no title fetches.
       void fetchTitle(t.link).then((title) => {
         if (!title) return;
         t.origTitle = title;
-        if (!t.name || t.name === t.link) t.name = title;
+        t.name = title;
         saveNow(t); render();
       });
     });

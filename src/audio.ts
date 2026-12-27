@@ -466,8 +466,10 @@ export class Engine {
 
   setKey(semis: number): void { this.keySemis = Math.max(-12, Math.min(12, semis)); this.applyTuning(); }
   setTempo(t: number): void {
-    // 1/16 steps (Frank 2026-12-22: "6.25% up and down from 100%")
-    this.tempo = Math.round(Math.max(0.75, Math.min(1.5, t)) * 16) / 16;
+    // 5% steps live on the +/- buttons (Frank 2026-12-27); setTempo itself
+    // stays exact - the mix matcher's ratios (and its 4% band) are finer
+    // than any grid, so quantizing here would undo the matcher
+    this.tempo = Math.max(0.75, Math.min(1.5, t));
     this.applyTuning();
     this.tickFade();
   }
@@ -501,7 +503,8 @@ export class Engine {
   setReverb(on: boolean): void {
     this.reverbOn = on;
     if (!this.verbSend || !this.ctx) return;
-    this.verbSend.gain.setTargetAtTime(on ? 0.7 : 0, this.ctx.currentTime, 0.08);
+    // 0.5 send (Frank 2026-12-27: "reverb toned down slightly", was 0.7)
+    this.verbSend.gain.setTargetAtTime(on ? 0.5 : 0, this.ctx.currentTime, 0.08);
     // headroom only where the wet sum can clip - the room node, never the master
     if (this.room) this.room.gain.setTargetAtTime(on ? 0.7 : 1, this.ctx.currentTime, 0.08);
   }

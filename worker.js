@@ -364,6 +364,24 @@ export default {
         return json({ deleted: 1, purge: row.name });
       }
 
+      // undownload (Frank 2026-12-27): keep the row, drop the bytes - the
+      // shelf file rides the usual purge queue and the row falls back to the
+      // download button (requested 0 so nothing re-fetches it by itself)
+      if (url.pathname === "/api/library/undownload" && req.method === "POST") {
+        const body = await req.json();
+        const id = String(body.id || "");
+        const row = await db.prepare("SELECT name, owner, file FROM tracks WHERE id = ?1").bind(id).first();
+        if (!row) return json({ error: "no row" }, 404);
+        if (!me.admin && row.owner !== me.email) return json({ error: "not your row" }, 403);
+        const shelf = String(row.file || "").replace(/\.mp3$/i, "");
+        await db.prepare("INSERT INTO purges (name) VALUES (?1) ON CONFLICT(name) DO NOTHING")
+          .bind(shelf || row.name).run();
+        await db.prepare(
+          "UPDATE tracks SET status = 'queued', requested = 0, file = '', bytes = 0, progress = '' WHERE id = ?1",
+        ).bind(id).run();
+        return json({ undownloaded: 1, purge: shelf || row.name });
+      }
+
       // who am I (+ storage usage) - the page's login state
       if (url.pathname === "/api/playlists" && req.method === "GET") {
         const rows = await db.prepare(

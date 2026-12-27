@@ -287,10 +287,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 
 function fmtKey(): string { return engine.keySemis > 0 ? "+" + engine.keySemis : String(engine.keySemis); }
 function fmtBpm(): string {
-  // 1/16 steps (Frank 2026-12-22): 93.75% / 100% / 106.25% / 112.5% ... -
-  // the mix matcher lands between the steps, so those show one decimal
-  const neat = Math.abs(engine.tempo * 16 - Math.round(engine.tempo * 16)) < 1e-6;
-  return (neat ? String(Math.round(engine.tempo * 1600) / 16) : String(Math.round(engine.tempo * 1000) / 10)) + "%";
+  // 5% steps (Frank 2026-12-27): 95% / 100% / 105% / 110% ... - the mix
+  // matcher lands between the steps, so those show one decimal
+  const neat = Math.abs(engine.tempo * 20 - Math.round(engine.tempo * 20)) < 1e-6;
+  return (neat ? String(Math.round(engine.tempo * 2000) / 20) : String(Math.round(engine.tempo * 1000) / 10)) + "%";
 }
 function applyMix(): void {
   engine.setTempo(mixRatio(curBpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]));
@@ -375,8 +375,8 @@ export function initPlayer(): void {
   };
   $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); paintKey(); };
   $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); paintKey(); };
-  $("bpmUp").onclick = () => { engine.setTempo(engine.tempo + 0.0625); $("bpmVal").textContent = fmtBpm(); };
-  $("bpmDown").onclick = () => { engine.setTempo(engine.tempo - 0.0625); $("bpmVal").textContent = fmtBpm(); };
+  $("bpmUp").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 + 0.05); $("bpmVal").textContent = fmtBpm(); };
+  $("bpmDown").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 - 0.05); $("bpmVal").textContent = fmtBpm(); };
   $("mixBtn").onclick = () => {
     mixIdx = (mixIdx + 1) % (MIX_TARGETS.length + 1);
     localStorage.setItem("mix432", String(mixIdx));

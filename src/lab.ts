@@ -133,7 +133,7 @@ async function renderRubber(buf: AudioBuffer, tempo: number, semis: number): Pro
       if (avail <= 0) break;
       const got = R.rubberband_retrieve(st, chanPtr, Math.min(avail, CH));
       if (got <= 0) break;
-      for (let c = 0; c < ch; c++) parts[c].push(R.memReadF32(scratch[c], got));
+      for (let c = 0; c < ch; c++) parts[c].push(R.memReadF32(scratch[c], got).slice());
       total += got;
     }
     pos += n;
@@ -155,6 +155,7 @@ function say(msg: string, err = false) {
   el.textContent = msg;
   el.className = err ? "err" : "";
 }
+(window as any).__lab = { rendered };
 const eng: Record<string, (b: AudioBuffer, t: number, s: number) => Promise<AudioBuffer>> = {
   a: renderCurrent, b: renderRubber, c: renderNative,
 };

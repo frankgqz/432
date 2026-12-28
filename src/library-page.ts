@@ -165,12 +165,13 @@ function virtTags(t: Track): string[] {
   return out;
 }
 function allTags(t: Track): string[] { return t.tags.concat(virtTags(t)); }
-// [id, label]: status, then major/minor, the 12 semitones, then the bpm ranges
+// [id, label]: status, then major/minor, then the KEY chip (one chip for
+// all 12 semitones, popover on tap - Frank 2026-12-28), then the bpm ranges
 const COMPUTED: Array<[string, string]> = [
   ["~playlist", "playlist"],
   ["~shipped", "shipped"],
   ["~major", "major"], ["~minor", "minor"],
-  ...SEMIS,
+  ["~key", "key"],
   ["~under 50", "under 50"], ["~50-70", "50-70"], ["~70-100", "70-100"],
   ["~100-150", "100-150"], ["~150-210", "150-210"], ["~over 210", "over 210"],
 ];
@@ -192,7 +193,28 @@ function renderChips(): void {
       `<span class="n">${counts.get(id) || 0}</span>` +
       (del ? `<span class="x" data-del="${esc(id)}">x</span>` : "") + `</button>`;
   };
-  $("chips").innerHTML = COMPUTED.map(([id, label]) => bubble(id, label, false)).join("") +
+  // the key chip (Frank 2026-12-28: "a new tag 'key' which when pressed
+  // opens up all the keys in a popover") - one chip stands for all 12
+  // semitones. semis only, never major/minor: the filter matches the pitch
+  // CLASS, so "Bb" catches Bb major and Bb minor alike (narrow mode with
+  // the major/minor chips). cycle: no key -> popover; picked (+ green) ->
+  // tap = minus (red) -> tap = clear -> tap = popover again.
+  const keyChip = (): string => {
+    const sel = SEMIS.find(([id]) => state.filterTags.has(id));
+    const st = sel ? state.filterTags.get(sel[0]) : undefined;
+    const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
+    const mark = st === 1 ? "+" : st === -1 ? "\u2212" : "";
+    const label = sel ? sel[1] : "key";
+    const n = sel ? (counts.get(sel[0]) || 0)
+      : SEMIS.reduce((s, [id]) => s + (counts.get(id) || 0), 0);
+    const picks = SEMIS.map(([id, lab]) =>
+      `<button class="chip" data-keypick="${esc(id)}">${esc(lab)}` +
+      `<span class="n">${counts.get(id) || 0}</span></button>`).join("");
+    return `<div class="menuwrap"><button class="chip${cls}" data-keychip="1" title="filter by key">` +
+      `${mark} ${esc(label)}<span class="n">${n}</span></button>` +
+      `<div class="menu keymenu">${picks}</div></div>`;
+  };
+  $("chips").innerHTML = COMPUTED.map(([id, label]) => id === "~key" ? keyChip() : bubble(id, label, false)).join("") +
     state.vocab.map((tag) => bubble(tag, tag, true)).join("");
   const dl = $("taglist");
   dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
@@ -672,6 +694,37 @@ document.addEventListener("click", (e) => {
   // blue which doesn't operate correctly") - a tap on the count span landed
   // on a child with no data-tag and did nothing at all while the sticky
   // hover ring made the pill look switched-on
+  // the key chip (Frank 2026-12-28: "a new tag 'key' which when pressed opens
+  // up all the keys in a popover... if key has already been selected once it
+  // will have the key written e.g. Bb, then pressing again won't open the
+  // popover but put it in a negative filter state and third time clears it.
+  // 4th time is like 1st time popover") - semis only, never major/minor
+  // (his correction: the pitch CLASS matches both modes)
+  const keyPick = el.closest("[data-keypick]") as HTMLElement | null;
+  const keyChipBtn = el.closest("[data-keychip]") as HTMLElement | null;
+  if (keyPick !== null) {
+    const id = keyPick.dataset.keypick!;
+    for (const [sid] of SEMIS) state.filterTags.delete(sid); // one key at a time
+    state.filterTags.set(id, 1);
+    render(); // rebuilds the chips -> the popover's DOM goes with it
+    return;
+  }
+  if (keyChipBtn !== null) {
+    const sel = SEMIS.find(([id]) => state.filterTags.has(id));
+    if (!sel) {
+      // nothing picked yet: the popover IS the first tap
+      const wrap = keyChipBtn.closest(".menuwrap") as HTMLElement;
+      const was = wrap.classList.contains("open");
+      document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+      if (!was) wrap.classList.add("open");
+      return;
+    }
+    const cur = state.filterTags.get(sel[0]);
+    if (cur === 1) state.filterTags.set(sel[0], -1);
+    else state.filterTags.delete(sel[0]);
+    render();
+    return;
+  }
   const chipDel = el.closest("[data-del]") as HTMLElement | null;
   const chipTag = el.closest("[data-tag]") as HTMLElement | null;
   if (chipTag !== null && chipDel === null) {

@@ -169,6 +169,15 @@ html, body {
   box-shadow: 0 8px 22px rgba(0, 0, 0, .5);
 }
 .menuwrap.open .menu { display: flex; }
+/* the key chip's popover (Frank 2026-12-28): the 12 semitones in a grid -
+   semis only, never major/minor (the filter matches the pitch class) */
+.menuwrap .menu.keymenu {
+  grid-template-columns: repeat(3, 1fr);
+  min-width: 212px;
+  gap: 3px;
+}
+.menuwrap.open .menu.keymenu { display: grid; }
+.menuwrap .menu.keymenu .chip { justify-content: space-between; }
 .menu .badge { text-align: left; }
 .artcell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .artcell .brow { flex-wrap: wrap; justify-content: center; margin-top: 1px; }

@@ -10,6 +10,25 @@
  the pure git home one folder down · `source` = the code folder when git
  sits at the project root (origin rejected - git's own remote word).
 
+## Licenses & attribution (Frank 2026-12-28)
+
+ Third-party engines in use — give credit, keep licenses visible:
+
+ - **Rubber Band Library** (`@ainsej/rubberband-wasm`) — Chris Cannam,
+   Breakfast Quay. **GPL v2.0-or-later**. GPL applies to our whole
+   app while it ships in the bundle → this repo carries GPL-2.0
+   (`LICENSE` at root) and stays public (Frank's call: free path,
+   no commercial licence needed). Attribution: "Powered by Rubber
+   Band Library — https://breakfastquay.com/rubberband".
+ - **SoundTouch** (native wasm, `wasm/st_wrapper.cpp` + `public/st/`)
+   — Olli Parviainen. **LGPL-2.1**. Fine linked as a separate module;
+   keep this source alongside the binary (done — wrapper here).
+ - **SoundTouchJS** (`@soundtouchjs/*`, Current engine) — Steve
+   'Cutter' Blades. **MPL-2.0**. File-level copyleft; unchanged.
+
+ Visible credit lives in the lab page footer; when Rubber Band moves
+ into the main player, credit goes in the player footer too.
+
 ## Stack & layout
 - Vite + TypeScript, vanilla (no framework). Build =
  `tsc --noEmit && vite build`.

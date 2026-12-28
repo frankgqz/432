@@ -88,6 +88,20 @@
   background: #e0a33e;
 }
 
+/* the 2nd dot (Frank 2026-12-28: "if the prerender for the next song is
+   done show a 2nd green dot") - green = the NEXT song will play clean
+   (pre-rendered at its cell, or needs no shift at all); grey = not yet;
+   hidden when pre-render is off or nothing is queued behind this one */
+#nextdot {
+  display: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+#nextdot.ready { display: block; background: #5fd39a; }
+#nextdot.wait { display: block; background: var(--dim); }
+
 /* the pre-render queue line (Frank 2026-12-28: "some kind of indicator
    that it's baking the next song") - dim, one line, gone when idle.
    the pip: flashing orange while a render runs (Frank: "I can't tell the

@@ -58,6 +58,7 @@ function applyMeta(i: number, got: Loaded): void {
   if (mixIdx) applyMix();
   $("title").textContent = items[i].title;
   paintDot();
+  paintNextDot(); // the "next" behind this one just changed
   setMedia();
 }
 
@@ -75,6 +76,38 @@ function paintDot(): void {
   el.title = st === "baked" ? "pre-rendered tempo (played at 1.0)"
     : st === "residual" ? `pre-render loaded, but stretching again (${Math.round(engine.playRate * 1000) / 10}% of it)`
     : "original file (stretched live)";
+}
+
+// the 2nd dot (Frank 2026-12-28: "if the prerender for the next song is
+// done show a 2nd green dot"): green = the NEXT song will play clean at
+// its cell (its pre-render is in the store - or the cell needs no shift
+// at all), grey = it would stretch again. hidden when pre-render is off.
+// the cache keeps the per-tick refresh cheap; the bake queue clears it.
+const nextDotCache = new Map<string, boolean>();
+let nextDotGen = 0;
+function paintNextDot(): void {
+  const el = $("nextdot");
+  const gen = ++nextDotGen;
+  const put = (cls: string, tip: string): void => {
+    if (gen === nextDotGen) { el.className = cls; el.title = tip; }
+  };
+  if (!bakeOn || index < 0 || !items.length) return put("", "");
+  const nxt = items[(index + 1) % items.length];
+  // an uncached next song can never be pre-rendered without a fetch, and
+  // fetching on a hint is forbidden (Frank 2026-12-25) - it would stretch
+  if (!nxt || !nxt.cached?.()) return put("wait", "next song: not pre-rendered");
+  void nxt.load().then((got) => {
+    const ratio = wantRatio(got.bpm);
+    // the 1.00 cell needs no pre-render at all - the original plays untouched
+    if (Math.abs(ratio - 1) < 1e-9) return put("ready", "next song: no shift needed");
+    const key = `${nxt.name}|${ratio}|${got.blob.size}`;
+    const hit = nextDotCache.get(key);
+    if (hit !== undefined) return put(hit ? "ready" : "wait", hit ? "next song: pre-rendered (plays clean)" : "next song: not pre-rendered");
+    return getBake(nxt.name, ratio, got.blob.size).then((b) => {
+      nextDotCache.set(key, !!b);
+      put(b ? "ready" : "wait", b ? "next song: pre-rendered (plays clean)" : "next song: not pre-rendered");
+    });
+  }).catch(() => put("", ""));
 }
 
 async function start(i: number): Promise<void> {
@@ -507,7 +540,7 @@ export function initPlayer(): void {
   const bakeChk = $("bakeChk") as HTMLInputElement;
   try { bakeChk.checked = localStorage.getItem("432.bake") === "on"; } catch { /* private mode */ }
   bakeOn = bakeChk.checked;
-  engine.onTune = paintDot; // the dot re-checks on every knob move
+  engine.onTune = () => { paintDot(); paintNextDot(); }; // the dots re-check on every knob move
   // the pre-render queue line (Frank 2026-12-28: "some kind of indicator
   // that it's baking the next song") - reads the queue, dies when idle.
   // the pip is the status (Frank: "I can't tell the status of rendering of
@@ -520,11 +553,15 @@ export function initPlayer(): void {
     txt.textContent = s.rendering ? `pre-rendering: ${s.rendering}`
       : s.queued ? `pre-rendering: ${s.queued} queued` : "";
     txt.title = s.rendering ? "rendering the next song's tempo variant on this device" : "";
+    // a render landed (or a job queued/dropped) - the next-song dot may flip
+    nextDotCache.clear();
+    paintNextDot();
   });
   if (bakeOn) persistStore();
   bakeChk.onchange = () => {
     bakeOn = bakeChk.checked;
     try { localStorage.setItem("432.bake", bakeOn ? "on" : "off"); } catch { /* private mode */ }
+    paintNextDot(); // hide/show the 2nd dot with the feature
     if (bakeOn) {
       persistStore();
       const it = items[index];

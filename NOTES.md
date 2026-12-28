@@ -47,9 +47,21 @@
  pieces.
 
 ## Engine notes (the load-bearing facts)
-- `SoundTouchNode.register(ctx, processorUrl)` BEFORE
- `new SoundTouchNode({context})`.
-- AudioContext is PINNED to 48kHz (Frank 2026-12-27 hygiene pass): the shelf
+- The live pitch stage (Frank 2026-12-28) is a STREAMING Rubber Band
+ worklet — `src/rb-processor.js`: `addModule` + `new AudioWorkletNode(ctx,
+ "rb-pitch")`, then POST the `/st/rubberband.wasm` bytes to its port (it
+ calls `_initialize()`, then `rb_new`). Tempo stays on `el.playbackRate`
+ (the element must feed the stream fast enough to play faster than real
+ time); the worklet divides the rate's pitch shift back out and adds the
+ key/432 shift on top: `pitchScale = 2^(cents/1200) / tempo`. SoundTouchJS
+ lives on only as the lab's `Current` engine.
+- The 432 toggle = 2^(-31.766/1200) = 432/440. ±key = semitones on top
+ (total cents = keySemis*100 + (is432 ? -31.766 : 0)) — applied through
+ the worklet's `pitchScale` AudioParam.
+- `lab.html` = the engine lab (2026-12-28): one excerpt through Current /
+ Native ST / Rubber Band / Proper A, tap to hot-swap. Render-only — no
+ player state, no crossfades.
+- AudioContext is PINNED to 48kHz (Frank 2026-12-27, hygiene pass): the shelf
  masters are 48k (probed) and the pin kills the decode resample a device
  default would insert. `analyzeBlob` decodes at 48k too — votes measure the
  same samples on every device.

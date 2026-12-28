@@ -331,6 +331,12 @@
  song. maybe a dot, flashing dot, orange dot"): #bakepip beside the
  queue line - FLASHING orange = rendering now, dim = queued, gone =
  idle. states verified live through a real render.
+- Settle job ORDER (Frank 2026-12-28: "prerender seems to be on current
+ song and not next song"): the next song's request crossed TWO async
+ hops (load -> getBake) vs the current song's one, so the current's job
+ arrived first and the queue took it. bakeAhead now RETURNS its promise
+ and the current song's replay bake is requested only AFTER it lands.
+ verified by the pip's render names: next song first, current second.
 - ~unshipped chip removed (Frank 2026-12-28: "remove unshipped tag") -
  only ~shipped remains in the computed chips.
 

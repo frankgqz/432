@@ -305,6 +305,21 @@
  heartbeat every ~2s of audio and the watchdog only kills on 120s of
  SILENCE - the old fixed 120s cap silently killed every slow phone
  render. (5) #bakeq line under the title shows "pre-rendering: <song>".
+- Pre-render arming - ONE function (armBakeSchedule), called from EVERY
+  song-becomes-current path. Two bugs (Frank 2026-12-28: "resuming a session
+  the app doesn't recognize the pre-render flag... have to uncheck/check" +
+  "when the next song starts playing, 20-30s in, the pre-render isn't
+  triggered"): (1) the crossfade advance (engine.onCrossed) never armed it -
+  only start() did, and with crossfade ON every auto-advance goes through
+  onCrossed, so the next-next song was never baked. onCrossed now sets
+  curGot + arms. (2) the settle guard compared OBJECT IDENTITY
+  (items[index] !== it) - refreshQueue() rebuilds items with FRESH objects on
+  every visibilitychange/tab-focus (and on resume), so the guard said "he
+  moved on" and silently skipped the bake. COMPARE BY NAME (the name survives
+  the rebuild) - the same class was in scheduleCurrentBake + bakeChk.onchange,
+  all fixed. VERIFIED live: staged a song at a shifted cell, forced a
+  visibilitychange rebuild mid-settle, the bake still fired (next-first:
+  jurrivh landed, then the current song's replay).
 - The "key" chip (Frank 2026-12-28): ONE chip replaces the 12 semitone
  chips. tap with nothing picked = popover of the 12 pitch classes; pick
  one -> the chip SHOWS it (green +); tap = red − negative; tap = clear;

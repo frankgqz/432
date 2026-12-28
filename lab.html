@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Engine Lab</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #101214; color: #e8e6e3; margin: 0; padding: 16px; }
+    h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+    p.sub { color: #9b9894; font-size: 13px; margin: 0 0 16px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    label { font-size: 12px; color: #9b9894; display: block; margin-bottom: 2px; }
+    select, input[type=file] { background: #1c1f22; color: #e8e6e3; border: 1px solid #33383d; border-radius: 8px; padding: 8px; font-size: 14px; }
+    input[type=range] { width: 180px; }
+    .val { font-size: 13px; color: #e8e6e3; min-width: 52px; }
+    button { background: #23272b; color: #e8e6e3; border: 1px solid #3a4046; border-radius: 10px; padding: 12px 18px; font-size: 15px; cursor: pointer; min-height: 48px; }
+    button:active { background: #2e3439; }
+    button.eng { flex: 1; min-width: 108px; font-weight: 600; }
+    button.eng.on { background: #2f6df6; border-color: #2f6df6; color: #fff; }
+    button.big { width: 100%; font-size: 16px; font-weight: 600; }
+    .card { background: #17191c; border: 1px solid #26292d; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    #status { font-size: 13px; color: #b8b4af; min-height: 18px; }
+    .err { color: #ff7b72; }
+  </style>
+</head>
+<body>
+  <h1>Engine Lab</h1>
+  <p class="sub">Same excerpt, same settings — tap an engine to hear the difference.</p>
+
+  <div class="card">
+    <label>Track</label>
+    <div class="row">
+      <select id="track"><option value="">loading…</option></select>
+    </div>
+    <div class="row">
+      <input type="file" id="file" accept="audio/*">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><label>Pitch (semitones)</label>
+        <input type="range" id="key" min="-12" max="12" step="1" value="0">
+      </div>
+      <div class="val" id="keyVal">0</div>
+      <div><label>Tempo</label>
+        <input type="range" id="tempo" min="0.75" max="1.5" step="0.05" value="1">
+      </div>
+      <div class="val" id="tempoVal">1.00×</div>
+    </div>
+    <div class="row">
+      <div><label>Excerpt start (s)</label>
+        <input type="range" id="start" min="0" max="300" step="5" value="30">
+      </div>
+      <div class="val" id="startVal">30</div>
+    </div>
+    <button class="big" id="render">Render excerpt (3 engines)</button>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button class="eng" id="engA">Current</button>
+      <button class="eng" id="engC">Native ST</button>
+      <button class="eng" id="engB">Rubber Band</button>
+    </div>
+    <div class="row">
+      <button class="big" id="play">Play</button>
+      <button class="big" id="stop" style="flex:0 0 96px">Stop</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <script type="module" src="/src/lab.ts"></script>
+</body>
+</html>

@@ -19,11 +19,30 @@ export function foldBpm(bpm: number): number {
 // the play ratio for one song: target over its folded bpm, clamped into the
 // rubber band (the band is the max stretch - beyond it the song plays nearer
 // its own speed). 1 = leave alone
+//
+// 5% CELLS (Frank 2026-12-28: "songs to only shift by increments of 5%
+// compared to their original bpm, so it can sit in these bake % more") -
+// every ratio lands on a multiple of 0.05, so the matcher, the manual ±5%
+// buttons and the bake cache all share one grid. the band limits which cells
+// are eligible (4% band = only 1.00 = no shift at all).
+export function snap5(ratio: number): number {
+  return Math.round(ratio * 20) / 20;
+}
 export function mixRatio(bpm: number | null | undefined, target: number, bound: number): number {
   if (!bpm || bpm <= 0 || !target) return 1;
   const f = foldBpm(bpm);
   if (!f) return 1;
   const r = target / f;
-  if (bound === Infinity) return r;
-  return Math.max(1 - bound, Math.min(1 + bound, r));
+  const lo = Math.max(0.5, 1 - bound);
+  const hi = Math.min(2, 1 + bound);
+  let best = 1, bestd = Math.abs(r - 1);
+  for (let k = Math.ceil(lo * 20 - 1e-9); k <= Math.floor(hi * 20 + 1e-9); k++) {
+    const cell = k / 20;
+    const d = Math.abs(r - cell);
+    // exact ties prefer the cell closer to 1.00 (shift less)
+    if (d < bestd - 1e-9 || (Math.abs(d - bestd) <= 1e-9 && Math.abs(cell - 1) < Math.abs(best - 1) - 1e-9)) {
+      best = cell; bestd = d;
+    }
+  }
+  return best;
 }

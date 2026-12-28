@@ -175,6 +175,22 @@
   white-space: nowrap;
 }
 
+/* the bake checkbox (Frank 2026-12-28) - the row's one real checkbox */
+label.bake {
+  width: auto;
+  padding: 0 10px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  font-size: 0.8rem;
+}
+label.bake input {
+  accent-color: var(--accent, #2f6df6);
+  margin: 0;
+}
+
 /* the key / bpm knobs */
 .knob {
   gap: 8px;

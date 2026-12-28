@@ -404,6 +404,7 @@ function toPlayItem(t: Track): PlayItem {
   return {
     name: fname,
     title: t.name,
+    cached: () => cacheBy.has(fname),
     load: async (): Promise<Loaded> => {
       const got = await ensureAudio(fname);
       // the row's download-time votes win (they end the analysis on play)

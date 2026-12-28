@@ -327,7 +327,9 @@ def tunnel():
             "-o", "ServerAliveCountMax=3",
             "-o", "ExitOnForwardFailure=yes",
             "main",
-        ])
+        ], creationflags=0x08000000)  # CREATE_NO_WINDOW - ssh is a console app
+        # spawned from pythonw (no console); without this every spawn pops a
+        # fresh terminal window
         log("tunnel: exit " + str(p.returncode) + " - retry in 5s")
         threading.Event().wait(5)
 

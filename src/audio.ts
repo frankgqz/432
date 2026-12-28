@@ -65,6 +65,11 @@ export class Engine {
   private srcNode: MediaElementAudioSourceNode | null = null;
   private elGain: GainNode | null = null; // this element's own volume (the crossfade)
   private blob2: Blob | null = null;
+  // the bake ratio of the loaded file (1 = the source itself). a tempo bake
+  // is already at speed, so the element only stretches the residue and the
+  // getters report SONG seconds (Frank 2026-12-28: the bake cache design)
+  private bakedAt = 1;
+  private bakedAt2 = 1;
   // the crossfade pair (Frank 2026-12-23: "two songs overlapping by x seconds")
   private el2: HTMLAudioElement | null = null; // the incoming, staged silently
   private src2: MediaElementAudioSourceNode | null = null;
@@ -258,22 +263,26 @@ export class Engine {
     this.objUrl = null;
   }
 
-  async load(blob: Blob): Promise<void> {
+  async load(blob: Blob, play: Blob | null = null, bakedAt = 1): Promise<void> {
     await this.ensure();
     this.detachEl();
     // a crossfade in flight dies with the manual change
     this.kill(this.el2, this.src2, this.elGain2, this.objUrl2);
     this.el2 = this.src2 = this.elGain2 = null;
     this.objUrl2 = null;
+    this.bakedAt2 = 1;
     this.kill(this.elOut, this.srcOut, this.gainOut, this.objUrlOut);
     this.elOut = this.srcOut = this.gainOut = null;
     this.objUrlOut = null;
     this.crossing = false;
     this.attachEl();
-    this.objUrl = URL.createObjectURL(blob);
+    // blob = the SOURCE (analysis reads it); play = what the element plays
+    // (a tempo bake, or null for the source itself)
+    this.objUrl = URL.createObjectURL(play ?? blob);
     this.el!.src = this.objUrl;
     this.offset = 0;
     this.blob = blob;
+    this.bakedAt = bakedAt;
     this.buffer = null;
     this.decoding = null;
   }
@@ -291,7 +300,7 @@ export class Engine {
     this.objUrl2 = null;
   }
 
-  armNext(blob: Blob): void {
+  armNext(blob: Blob, play: Blob | null = null, bakedAt = 1): void {
     if (!this.ctx) return;
     this.kill(this.el2, this.src2, this.elGain2, this.objUrl2);
     const el = document.createElement("audio");
@@ -301,7 +310,7 @@ export class Engine {
     el.preservesPitch = false;
     (el as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
     document.body.appendChild(el);
-    this.objUrl2 = URL.createObjectURL(blob);
+    this.objUrl2 = URL.createObjectURL(play ?? blob);
     el.src = this.objUrl2;
     const src = this.ctx.createMediaElementSource(el);
     const g = this.ctx.createGain();
@@ -312,6 +321,7 @@ export class Engine {
     this.src2 = src;
     this.elGain2 = g;
     this.blob2 = blob;
+    this.bakedAt2 = bakedAt;
   }
 
   startCrossfade(): void {
@@ -338,6 +348,9 @@ export class Engine {
     out.setValueAtTime(out.value, t);
     out.linearRampToValueAtTime(0.0001, t + x);
     oldEl!.onended = () => this.finishOut();
+    // the incoming brings its own bake ratio along
+    this.bakedAt = this.bakedAt2;
+    this.bakedAt2 = 1;
     this.offset = 0;
     this.applyTuning();
     void this.el!.play().catch(() => { /* the watchdog nudges */ });
@@ -382,12 +395,13 @@ export class Engine {
 
   get duration(): number {
     const d = this.el?.duration;
-    return d && isFinite(d) ? d : this.buffer?.duration ?? 0;
+    // a bake is longer/shorter than the song; × bakedAt reports song seconds
+    return d && isFinite(d) ? d * this.bakedAt : this.buffer?.duration ?? 0;
   }
 
   get position(): number {
     if (!this.el) return 0;
-    return this.playing ? Math.min(this.el.currentTime, this.duration) : this.offset;
+    return this.playing ? Math.min(this.el.currentTime * this.bakedAt, this.duration) : this.offset;
   }
 
   private applyTuning(): void {
@@ -395,16 +409,21 @@ export class Engine {
     // auto-432 (roadmap #7): a 432 source shifts 0, a 442 source shifts
     // -39.8c, an unknown source assumes 440 and shifts -31.766c
     const cents = this.keySemis * 100 + (this.is432 ? CENTS_432 - (this.trackCents ?? 0) : 0);
-    // the element plays at rate = tempo (pitching everything up by tempo);
-    // the worklet divides that back out and adds the key/432 shift on top
+    // the element rate is the residual on top of the bake (tempo / bakedAt;
+    // 1.0 when the bake matches exactly) - it pitches things up by its own
+    // rate, the worklet divides that back out and adds the key/432 on top
+    const rate = this.tempo / this.bakedAt;
     const p = this.node.parameters.get("pitchScale");
-    if (p) p.value = Math.pow(2, cents / 1200) / this.tempo;
-    if (this.el) this.el.playbackRate = this.tempo;
+    if (p) p.value = Math.pow(2, cents / 1200) / rate;
+    if (this.el) this.el.playbackRate = rate;
   }
 
   play(): void {
     if (!this.el || !this.el.src) return;
-    if (Math.abs(this.el.currentTime - this.offset) > 0.25) this.el.currentTime = this.offset;
+    // offset is SONG seconds; the element's clock is the baked file's
+    if (Math.abs(this.el.currentTime * this.bakedAt - this.offset) > 0.25) {
+      this.el.currentTime = this.offset / this.bakedAt;
+    }
     void this.el.play().catch(() => {
       /* blocked: the watchdog below keeps nudging */
     });
@@ -447,7 +466,8 @@ export class Engine {
     const d = this.duration;
     this.offset = d ? Math.max(0, Math.min(sec, d)) : Math.max(0, sec);
     if (this.el) {
-      try { this.el.currentTime = this.offset; } catch { /* metadata pending - play() re-seeks */ }
+      // song seconds -> the loaded file's own clock (1:1 when unbaked)
+      try { this.el.currentTime = this.offset / this.bakedAt; } catch { /* metadata pending - play() re-seeks */ }
     }
     this.tickFade();
     if (this.playing) {

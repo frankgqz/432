@@ -234,13 +234,52 @@
  /srv/432:/shelf + /home/ubuntu/432-secrets:/app/secrets:rw; port 8080
  (behind the cloudflared tunnel to audio.gqz.app); unless-stopped.
 
+## The tempo bake (Frank's build order, 2026-12-28)
+- Checkbox-gated ("bake", default OFF): with a tempo shift active, the
+ song is pre-rendered at that ratio ON THE DEVICE CPU (option B) into an
+ IndexedDB `bakes` store beside the songs. Playback then runs the element
+ at rate 1.0 = zero browser resampling. Key/432 stays live on the RB
+ worklet (baking pitch too would force a re-render per key tap).
+- Cells: shifts are 5% steps of the song's own BPM (0/±5/±10/±15/±20/…)
+ — `mixRatio` snaps the matcher to `k/20`, ties prefer the cell nearer
+ 1.00. A song within ±2.5% of the target stays at 0% (nearest-cell
+ rounding). The bound toggle (∞ / 4% / 8% / 20%) caps which cells are
+ reachable: 4% admits only 1.00 (never shifts), 8% = up to ±5%, 20% = up
+ to ±20%.
+- Timing: current song bakes while it plays (done mid-song); the NEXT
+ song bakes ahead if already device-cached (never fetches — downloads
+ stay per-row opt-in); a mid-song nudge stretches the residue live
+ (`el.playbackRate = tempo / bakedAt`) and re-bakes at the settled ratio.
+- Cache key = name | ratio.toFixed(2) | source bytes | v1. WAV 16/48
+ stereo ≈ 45MB per 4-min cell. Keep-all + 5GB safety valve (a 30-song
+ loop at one filter ≈ 1.5GB; an LRU below the working set would thrash).
+ `navigator.storage.persist()` on first enable. removeTrack cascades to
+ the song's bakes.
+- Verified live (2026-12-28): 3 bakes landed (0.80/0.90 cells + bake-
+ ahead of the queue's next); replay of a baked cell showed dur 241.7s vs
+ 193.3s source at r=1.00 = the element never resamples.
+- Worker scar: `@ainsej/rubberband-wasm` declares
+ `class RubberBandNode extends AudioWorkletNode` at module scope — the
+ extends clause EVALUATES at import, and a Worker has no AudioWorkletNode,
+ so importing the package in a worker died instantly ("AudioWorkletNode is
+ not defined") and the bake queue stalled empty with no error. Fix =
+ `src/rb-worker-shim.ts` imported FIRST (stub base class). Silent worker
+ death always looks like "nothing happened" — render() now carries an
+ error listener + 120s timeout and pump() surfaces to `window.__bakeErr`.
+- Deploy scar (again): sandbox `npm run deploy` FAILS silently-ish
+ (wrangler has no CLOUDFLARE_API_TOKEN there) — the assets never upload
+ and the edge serves 500s for the new hashed chunks. Deploys go through
+ the host lane (frank-pc). Verify by fetch status of the hashed asset,
+ not by the command's exit code.
+
 ## Conventions & gotchas
 - UI: row re-renders (saves, moves, the poller) carry focus + caret
  across the innerHTML swap — never re-render `#rows` without the carry
  (typing was eaten twice before it).
 - Player knobs persist per device in localStorage: `432.now` (bookmark),
- `432.fade`, `432.xfade`, `432.reverb`, `mix432`, `band432`. The refresh
- restore lands PAUSED near the saved position (browsers forbid autoplay).
+ `432.fade`, `432.xfade`, `432.reverb`, `mix432`, `band432`, `432.bake`,
+ `432.tempo`. The refresh restore lands PAUSED near the saved position
+ (browsers forbid autoplay).
 - Scars: python-urllib needs a browser User-Agent (CF bot rule 1010) on
  BOTH the api and the report-back; piece-assembled auth must be checked
  for length ("Be" + "earer " = 56 ≠ 55 = the silent 401).

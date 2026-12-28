@@ -1,4 +1,6 @@
-// The library: ~30 favourites, kept as blobs in IndexedDB so the installed
+import { removeBakesFor } from "./bake"; // same-DB cache; call-time only (no cycle at init)
+
+// the library: ~30 favourites, kept as blobs in IndexedDB so the installed
 // app survives reloads (Frank 2026-11-18: "a handful of favourites").
 export interface Track {
   id: string;
@@ -11,12 +13,17 @@ export interface Track {
   bpm?: number | null;        // the original tempo (null = unknown)
 }
 
-const DB = "432", STORE = "tracks";
+const DB = "432", STORE = "tracks", BAKES = "bakes";
 
-function openDb(): Promise<IDBDatabase> {
+export function openDb(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => {
+      // fresh install creates both; v1->v2 adds the bake cache beside
+      // the tracks (Frank 2026-12-28: derived cache, same database)
+      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: "id" });
+      if (!req.result.objectStoreNames.contains(BAKES)) req.result.createObjectStore(BAKES, { keyPath: "id" });
+    };
     req.onsuccess = () => res(req.result);
     req.onerror = () => rej(req.error);
   });
@@ -104,6 +111,14 @@ export async function updateLufs(id: string, lufs: number): Promise<void> {
 
 export async function removeTrack(id: string): Promise<void> {
   const db = await openDb();
+  // the song's bakes die with it (they were rendered from these bytes) -
+  // one cascade here covers undownload, remove and redownload alike
+  const row = await new Promise<Track | undefined>((res) => {
+    const req = db.transaction(STORE).objectStore(STORE).get(id);
+    req.onsuccess = () => res(req.result as Track | undefined);
+    req.onerror = () => res(undefined);
+  });
+  if (row) await removeBakesFor(row.name);
   return new Promise((res, rej) => {
     const req = db.transaction(STORE, "readwrite").objectStore(STORE).delete(id);
     req.onsuccess = () => res();

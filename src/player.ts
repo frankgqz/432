@@ -3,9 +3,10 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
-import { MIX_TARGETS, MIX_BOUNDS, mixRatio } from "./mix";
+import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap5 } from "./mix";
 import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
+import { getBake, requestBake, persistStore } from "./bake";
 
 export interface Loaded {
   blob: Blob;
@@ -28,6 +29,7 @@ export interface PlayItem {
   name: string;   // the walk key = the shelf file name
   title: string;  // what the block shows
   load: () => Promise<Loaded>;
+  cached?: () => boolean; // already on THIS device (bake-ahead never fetches)
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -64,12 +66,64 @@ async function start(i: number): Promise<void> {
   armedGot = null;
   const it = items[i];
   const got = await it.load();
-  await engine.load(got.blob);
+  curGot = got;
+  // a tempo bake is already at speed: the element plays it at rate 1.0 and
+  // the browser never resamples. no bake = play the source live-stretched
+  // (today's chain) and bake in the background for the next play.
+  const ratio = wantRatio(got.bpm);
+  const bake = bakeOn ? await getBake(it.name, ratio, got.blob.size) : null;
+  await engine.load(got.blob, bake, bake ? ratio : 1);
   applyMeta(i, got);
   // first play STAMPS run behind the sound (Frank 2026-12-22: clicking a
   // song "takes like a whole to register") - the decode + votes are
   // background work; they land a few seconds in and heal the badges.
   void stamp(got, it);
+  if (bakeOn) {
+    if (!bake) ensureBake(it.name, got.blob, ratio);
+    bakeAhead();
+  }
+}
+
+// ---------- the bake schedule (Frank 2026-12-28: checkbox, not always-on) ----------
+// "bake next song on temporal adjustment" - the next song bakes during the
+// current one (it is done long before the handoff), the current one bakes
+// for its own next play, and a mid-song tempo nudge re-bakes once it settles.
+// neutral tempo (1.00) never bakes - nothing to fix there.
+let bakeOn = false;
+let curGot: Loaded | null = null;
+let bakeTimer = 0;
+
+function wantRatio(bpm: number | null | undefined): number {
+  // the ratio this song WILL play at: the matcher's cell per song, or the
+  // manual knob (already on the 5% grid) carried across songs
+  return mixIdx ? mixRatio(bpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]) : snap5(engine.tempo);
+}
+
+function ensureBake(name: string, blob: Blob, ratio: number): void {
+  if (Math.abs(ratio - 1) < 1e-9) return;
+  void getBake(name, ratio, blob.size).then((b) => { if (!b) requestBake(name, blob, ratio); });
+}
+
+// the next song bakes NOW if it is already on this device. never fetches:
+// a bake must not turn into an unrequested download (Frank 2026-12-25).
+function bakeAhead(): void {
+  const nxt = items[(index + 1) % items.length];
+  if (!nxt || !nxt.cached?.()) return;
+  void nxt.load().then((got) => {
+    void getBake(nxt.name, wantRatio(got.bpm), got.blob.size).then((b) => {
+      if (!b) requestBake(nxt.name, got.blob, wantRatio(got.bpm));
+    });
+  }).catch(() => { /* no bake, no harm */ });
+}
+
+// a mid-song tempo nudge stretches the residue live; the SETTLED ratio gets
+// a bake so the next play is pristine (Frank: linger = re-bake)
+function scheduleCurrentBake(): void {
+  window.clearTimeout(bakeTimer);
+  bakeTimer = window.setTimeout(() => {
+    const it = items[index];
+    if (bakeOn && it && curGot) ensureBake(it.name, curGot.blob, snap5(engine.tempo));
+  }, 5000);
 }
 
 // the crossfade walk (Frank 2026-12-23: "two songs overlapping by x
@@ -86,10 +140,15 @@ engine.onTail = (wall) => {
     armedIdx = index + 1;
     armedName = items[armedIdx].name;
     const want = armedIdx;
-    items[want].load().then((got) => {
+    items[want].load().then(async (got) => {
       if (armedIdx !== want) return; // a skip beat us
       armedGot = got;
-      engine.armNext(got.blob);
+      // the incoming plays baked too if its cell is already rendered
+      const ratio = wantRatio(got.bpm);
+      const bake = bakeOn ? await getBake(items[want].name, ratio, got.blob.size) : null;
+      if (armedIdx !== want) return; // the await above may have been skipped past
+      engine.armNext(got.blob, bake, bake ? ratio : 1);
+      if (bakeOn && !bake) ensureBake(items[want].name, got.blob, ratio);
     }).catch(() => { armedIdx = -1; });
   }
 };
@@ -297,10 +356,11 @@ function fmtBpm(): string {
 function applyMix(): void {
   engine.setTempo(mixRatio(curBpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]));
   $("bpmVal").textContent = fmtBpm();
+  scheduleCurrentBake();
 }
 function paintMix(): void {
   $("mixBtn").textContent = "mix · " + (mixIdx ? String(MIX_TARGETS[mixIdx - 1]) : "off");
-  $("bandBtn").textContent = "band · " + (bandIdx ? Math.round(MIX_BOUNDS[bandIdx] * 100) + "%" : "∞");
+  $("bandBtn").textContent = "bound · " + (bandIdx ? Math.round(MIX_BOUNDS[bandIdx] * 100) + "%" : "∞");
 }
 
 // tempo matching (Frank 2026-12-27: "bpm for the purpose of the bpm
@@ -377,8 +437,8 @@ export function initPlayer(): void {
   };
   $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); paintKey(); };
   $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); paintKey(); };
-  $("bpmUp").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 + 0.05); $("bpmVal").textContent = fmtBpm(); };
-  $("bpmDown").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 - 0.05); $("bpmVal").textContent = fmtBpm(); };
+  $("bpmUp").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 + 0.05); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
+  $("bpmDown").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 - 0.05); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
   $("mixBtn").onclick = () => {
     mixIdx = (mixIdx + 1) % (MIX_TARGETS.length + 1);
     localStorage.setItem("mix432", String(mixIdx));
@@ -394,6 +454,29 @@ export function initPlayer(): void {
   mixIdx = Math.max(0, Math.min(MIX_TARGETS.length, Number(localStorage.getItem("mix432")) || 0));
   bandIdx = Math.max(0, Math.min(MIX_BOUNDS.length - 1, Number(localStorage.getItem("band432")) || 0));
   paintMix();
+  // the bake checkbox (Frank 2026-12-28: "a checkbox (for bake next song on
+  // temporal adjustment) rather than an always on") - default OFF; when on,
+  // a shifted tempo gets its song pre-rendered in the background so the next
+  // play runs the element at 1.0 with zero resampling.
+  const bakeChk = $("bakeChk") as HTMLInputElement;
+  try { bakeChk.checked = localStorage.getItem("432.bake") === "on"; } catch { /* private mode */ }
+  bakeOn = bakeChk.checked;
+  if (bakeOn) persistStore();
+  bakeChk.onchange = () => {
+    bakeOn = bakeChk.checked;
+    try { localStorage.setItem("432.bake", bakeOn ? "on" : "off"); } catch { /* private mode */ }
+    if (bakeOn) {
+      persistStore();
+      const it = items[index];
+      if (it && curGot) ensureBake(it.name, curGot.blob, wantRatio(curGot.bpm));
+      bakeAhead();
+    }
+  };
+  // the tempo knob survives a reload too (Frank 2026-12-28: it was the one
+  // control silently resetting to 100% - the car filter should stick)
+  const savedTempo = Number(localStorage.getItem("432.tempo") || "0");
+  if (savedTempo >= 0.5 && savedTempo <= 1.5) engine.setTempo(savedTempo);
+  $("bpmVal").textContent = fmtBpm();
   // the tone: neutral / bass-heavy / treble-heavy (Frank 2026-12-22)
   const eqModes = ["flat", "bass", "treble"] as const;
   $("eqBtn").onclick = () => {

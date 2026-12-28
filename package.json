@@ -11,7 +11,9 @@
     "prebuild": "node scripts/ensure-natives.mjs"
   },
   "dependencies": {
+    "@ainsej/rubberband-wasm": "^4.0.1",
     "@soundtouchjs/audio-worklet": "^2.1.1",
+    "@soundtouchjs/core": "^2.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
   }

@@ -2,6 +2,7 @@
 // A = current SoundTouchJS worklet · C = native SoundTouch (wasm) · B = Rubber Band (wasm)
 import { processOffline } from "@soundtouchjs/audio-worklet";
 import processorUrl from "@soundtouchjs/audio-worklet/processor?url";
+import rbProcessorUrl from "./rb-processor.js?url";
 import { RubberBandInterface, RubberBandOption } from "@ainsej/rubberband-wasm";
 
 const EXCERPT_SECS = 20;
@@ -161,13 +162,89 @@ async function renderRubber(buf: AudioBuffer, tempo: number, semis: number): Pro
   return out;
 }
 
+// ---------- tempo bake A/B (Frank 2026-12-28: settle-test before building the bake) ----------
+// LIVE = today's player, rendered offline: the browser resamples at playbackRate
+// (the tape effect), the shipped worklet divides the pitch back out. Note the
+// buffer-source resampler is Chrome's, same family as the element's — close
+// enough to judge artifacts, though not guaranteed bit-identical to the app.
+// BAKE = the proposal: Rubber Band offline at that tempo (pitch untouched),
+// played at 1.0 later. Key slider ignored here — this test is the tempo axis.
+async function renderLive2Step(buf: AudioBuffer, tempo: number): Promise<AudioBuffer> {
+  const frames = Math.ceil(buf.length / tempo) + 4096;
+  const ctx = new OfflineAudioContext(buf.numberOfChannels, frames, buf.sampleRate);
+  await ctx.audioWorklet.addModule(rbProcessorUrl);
+  const node = new AudioWorkletNode(ctx, "rb-pitch", {
+    numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [buf.numberOfChannels],
+  });
+  const wasm = await (await fetch("/st/rubberband.wasm")).arrayBuffer();
+  node.port.postMessage({ wasm }, [wasm]);
+  for (let i = 0; i < 50; i++) { // wait for the wasm boot ping
+    const ok = await new Promise<boolean>((r) => {
+      node.port.onmessage = (e) => r(!!(e.data && e.data.pong));
+      node.port.postMessage("ping");
+      setTimeout(() => r(false), 100);
+    });
+    if (ok) break;
+  }
+  node.parameters.get("pitchScale")!.value = 1 / tempo;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = tempo;
+  src.connect(node);
+  node.connect(ctx.destination);
+  src.start();
+  return ctx.startRendering();
+}
+
+async function renderBake(buf: AudioBuffer, tempo: number): Promise<AudioBuffer> {
+  return renderRubber(buf, tempo, 0); // offline ceiling engine, pitch = 1
+}
+
+const tRendered: Record<string, AudioBuffer | null> = { live: null, bake: null };
+let tSrc: AudioBufferSourceNode | null = null;
+function tSay(msg: string, err = false) {
+  const el = $("tStatus");
+  el.textContent = msg;
+  el.className = err ? "err" : "";
+}
+$("tRender").addEventListener("click", async () => {
+  try {
+    const buf = excerpt();
+    const tempo = +($("tempo") as HTMLInputElement).value;
+    tSay(`rendering live 2-step at ${tempo.toFixed(2)}×…`);
+    tRendered.live = await renderLive2Step(buf, tempo);
+    tSay(`rendering baked at ${tempo.toFixed(2)}×…`);
+    tRendered.bake = await renderBake(buf, tempo);
+    tSay(`pair ready at ${tempo.toFixed(2)}× — tap to switch`);
+  } catch (e) { tSay(String(e), true); }
+});
+function tPlay(key: string) {
+  const b = tRendered[key];
+  if (!b) { tSay("render the pair first", true); return; }
+  if (tSrc) { try { tSrc.stop(); } catch {} tSrc = null; }
+  const ac = new AudioContext({ sampleRate: 48000 });
+  tSrc = ac.createBufferSource();
+  tSrc.buffer = b;
+  tSrc.connect(ac.destination);
+  tSrc.start();
+  tSay(`playing ${key === "live" ? "live 2-step (today)" : "baked (proposal)"}`);
+  $("tLive").classList.toggle("on", key === "live");
+  $("tBake").classList.toggle("on", key === "bake");
+}
+$("tLive").addEventListener("click", () => tPlay("live"));
+$("tBake").addEventListener("click", () => tPlay("bake"));
+$("tStop").addEventListener("click", () => {
+  if (tSrc) { try { tSrc.stop(); } catch {} tSrc = null; }
+  tSay("stopped");
+});
+
 // ---------- UI ----------
 function say(msg: string, err = false) {
   const el = $("status");
   el.textContent = msg;
   el.className = err ? "err" : "";
 }
-(window as any).__lab = { rendered };
+(window as any).__lab = { rendered, pair: tRendered };
 const eng: Record<string, (b: AudioBuffer, t: number, s: number) => Promise<AudioBuffer>> = {
   a: renderCurrent, b: renderRubber, c: renderNative, p: renderProper,
 };

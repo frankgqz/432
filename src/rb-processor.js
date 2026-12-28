@@ -14,7 +14,9 @@ const REALTIME_OPTS = 1 | 67108864;
 
 class RBPitchProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
-    return [{ name: "pitchScale", defaultValue: 1, minValue: 0.25, maxValue: 4 }];
+    // wide bounds: the lab stress-tests at extreme tempos where the
+    // compensation pitchScale = 2^(semis/12) / tempo can legitimately hit 4..8
+    return [{ name: "pitchScale", defaultValue: 1, minValue: 0.0625, maxValue: 16 }];
   }
 
   constructor() {

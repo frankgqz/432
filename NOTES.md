@@ -331,6 +331,14 @@
  song. maybe a dot, flashing dot, orange dot"): #bakepip beside the
  queue line - FLASHING orange = rendering now, dim = queued, gone =
  idle. states verified live through a real render.
+- The 2nd dot (Frank: "if the prerender for the next song is done show a
+ 2nd green dot"): #nextdot beside the playbar dot - green = the NEXT
+ song will play clean at its cell (pre-render in the store, or the cell
+ needs no shift), grey = it would stretch again, hidden = pre-render
+ off. flips the moment a render lands (the bake queue clears its cache).
+ never asks an UNCACHED next song (load() would fetch - the never-fetch
+ law); uncached = grey. refresh points: song change, knob move, bake
+ landing, checkbox toggle.
 - Settle job ORDER (Frank 2026-12-28: "prerender seems to be on current
  song and not next song"): the next song's request crossed TWO async
  hops (load -> getBake) vs the current song's one, so the current's job

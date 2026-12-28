@@ -305,6 +305,12 @@
  heartbeat every ~2s of audio and the watchdog only kills on 120s of
  SILENCE - the old fixed 120s cap silently killed every slow phone
  render. (5) #bakeq line under the title shows "pre-rendering: <song>".
+- The "key" chip (Frank 2026-12-28): ONE chip replaces the 12 semitone
+ chips. tap with nothing picked = popover of the 12 pitch classes; pick
+ one -> the chip SHOWS it (green +); tap = red − negative; tap = clear;
+ tap = popover again. semis only, never major/minor - the filter is the
+ pitch CLASS (his correction: "semitones only not major minor"), so Bb
+ catches Bb major AND Bb minor; narrow mode with the major/minor chips.
 - ~unshipped chip removed (Frank 2026-12-28: "remove unshipped tag") -
  only ~shipped remains in the computed chips.
 

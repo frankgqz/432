@@ -311,6 +311,26 @@
  tap = popover again. semis only, never major/minor - the filter is the
  pitch CLASS (his correction: "semitones only not major minor"), so Bb
  catches Bb major AND Bb minor; narrow mode with the major/minor chips.
+ the popover is VIEWPORT-CENTRED (fixed, left 50vw) - the old right:0
+ anchor swung it off-page ("coming off the page" : Frank); only its top
+ follows the chip (set in JS on open).
+- Crackle + "super speed up" (Frank 2026-12-28: "cracking and popping...
+ occasionally it super speeds up", worse minimized): three ring bugs in
+ rb-processor - (1) underrun zero-filled with a HARD step (a step from
+ amplitude to 0 IS a pop) -> now decays to silence; (2) drift valve shed
+ the whole excess backlog in ONE jump = the super-speed -> now sheds 8
+ frames per quantum; (3) 16k ring overflowed under bursty input -> 64k
+ (1.36s headroom). also the bake worker yields every 0.5s of audio (was
+ 2s) so its render slices are gentler on a taxed phone.
+- Interruption distortion (Frank 2026-12-28: "when I got some sound alert
+ to pick up someone... the sound in the playback was all distorted"): the
+ keepalive watchdog resumed playback the instant the OS paused it for the
+ alert - two sounds overlap and clip. it now WAITS 3s before resuming
+ (pauseAt in audio.ts): the alert passes, then playback returns.
+- Render pip (Frank: "I can't tell the status of rendering of the next
+ song. maybe a dot, flashing dot, orange dot"): #bakepip beside the
+ queue line - FLASHING orange = rendering now, dim = queued, gone =
+ idle. states verified live through a real render.
 - ~unshipped chip removed (Frank 2026-12-28: "remove unshipped tag") -
  only ~shipped remains in the computed chips.
 

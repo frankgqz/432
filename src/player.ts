@@ -130,30 +130,7 @@ async function start(i: number): Promise<void> {
   // song "takes like a whole to register") - the decode + votes are
   // background work; they land a few seconds in and heal the badges.
   void stamp(got, it);
-  if (bakeOn) {
-    // only THIS song and the one queued after it still matter - work for
-    // songs he skipped past is worthless and used to sit ahead of the one
-    // he needed (Frank 2026-12-28: "played the whole baked song and the
-    // next song wasn't baked yet")
-    pruneQueue(new Set([it.name, items[(index + 1) % items.length]?.name ?? ""]));
-    // Frank's settle trigger ("a song has to be playing for like a certain
-    // time for the next song to start baking? would that be the trigger?" -
-    // yes): no bake work until playback has settled. a skip hunt queues
-    // NOTHING; a skipped song gets baked another day, when it is next up.
-    window.clearTimeout(settleTimer);
-    settleTimer = window.setTimeout(() => {
-      if (items[index] !== it) return; // he moved on
-      // ORDER MATTERS (Frank 2026-12-28: "prerender seems to be on current
-      // song and not next song"): the next song's request crosses two async
-      // hops (load -> getBake) while the current song's own has one - the
-      // current's job arrived first and the queue took it. queue the
-      // DEADLINE job first, and only ask for the current song's own replay
-      // bake AFTER it has landed.
-      bakeAhead(true).then(() => {
-        if (bakeOn && !bake && items[index] === it) ensureBake(it.name, got.blob, ratio);
-      });
-    }, SETTLE_MS);
-  }
+  armBakeSchedule(it, got, ratio);
 }
 
 // ---------- the bake schedule (Frank 2026-12-28: checkbox, not always-on) ----------
@@ -174,6 +151,46 @@ function wantRatio(bpm: number | null | undefined): number {
 function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): void {
   if (Math.abs(ratio - 1) < 1e-9) return;
   void getBake(name, ratio, blob.size).then((b) => { if (!b) requestBake(name, blob, ratio, urgent); });
+}
+
+// The ONE place the pre-render schedule is armed. Called from every path a
+// song becomes current: start() (click/next/prev/restore) AND engine.onCrossed
+// (the crossfade handoff). Bug (Frank 2026-12-28): the crossfade path never
+// armed it, so after an auto-advance the next-next song was never baked
+// ("20 or 30 seconds in, the pre-render isn't triggered"), and the restore
+// path read bakeOn before initPlayer set it. Both now route through here.
+function armBakeSchedule(it: PlayItem, got: Loaded, ratio: number): void {
+  if (!bakeOn) return;
+  // only THIS song and the one queued after it still matter - work for
+  // songs he skipped past is worthless and used to sit ahead of the one
+  // he needed (Frank 2026-12-28: "played the whole baked song and the
+  // next song wasn't baked yet")
+  pruneQueue(new Set([it.name, items[(index + 1) % items.length]?.name ?? ""]));
+  // Frank's settle trigger ("a song has to be playing for like a certain
+  // time for the next song to start baking? would that be the trigger?" -
+  // yes): no bake work until playback has settled. a skip hunt queues
+  // NOTHING; a skipped song gets baked another day, when it is next up.
+  // COMPARE BY NAME, never object identity: refreshQueue() rebuilds `items`
+  // with fresh objects on every visibilitychange/tab-focus (and on resume),
+  // so `items[index] !== it` used to be true right after a resume and the
+  // timer silently skipped the bake (Frank 2026-12-28: "when resuming a
+  // session the app doesn't recognize the status of the pre-render flag -
+  // I have to uncheck and then check it"). the NAME survives the rebuild.
+  const name = it.name;
+  const stillCurrent = (): boolean => index >= 0 && items[index]?.name === name;
+  window.clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    if (!stillCurrent()) return; // he moved on
+    // ORDER MATTERS (Frank 2026-12-28: "prerender seems to be on current
+    // song and not next song"): the next song's request crosses two async
+    // hops (load -> getBake) while the current song's own has one - the
+    // current's job arrived first and the queue took it. queue the
+    // DEADLINE job first, and only ask for the current song's own replay
+    // bake AFTER it has landed.
+    bakeAhead(true).then(() => {
+      if (bakeOn && stillCurrent()) ensureBake(name, got.blob, ratio);
+    });
+  }, SETTLE_MS);
 }
 
 // the next song bakes NOW if it is already on this device. never fetches:
@@ -212,7 +229,8 @@ function scheduleCurrentBake(): void {
     // rendering the playing song not the next").
     const ratio = snap5(engine.tempo);
     bakeAhead(true).then(() => {
-      if (bakeOn && items[index] === it) ensureBake(it.name, g.blob, ratio);
+      // by NAME (the object identity dies if refreshQueue rebuilds items)
+      if (bakeOn && items[index]?.name === it.name) ensureBake(it.name, g.blob, ratio);
     });
   }, 5000);
 }
@@ -255,8 +273,14 @@ engine.onCrossed = () => {
   armedGot = null;
   if (!got) return;
   if (i >= 0) index = i;
+  curGot = got; // the new current song owns the bake schedule now
   applyMeta(index, got);
   void stamp(got, items[index]);
+  // the crossfade handoff is a song-becomes-current event exactly like
+  // start() - it must arm the pre-render too (Frank 2026-12-28: "when the
+  // next song starts playing, 20 or 30 seconds in, the pre-render isn't
+  // triggered" - because only start() armed it, never this path)
+  armBakeSchedule(items[index], got, wantRatio(got.bpm));
 };
 
 async function stamp(got: Loaded, it: PlayItem): Promise<void> {
@@ -584,7 +608,8 @@ export function initPlayer(): void {
         // next-first, then this song's own replay (was current-first = the
         // "renders the playing song" bug Frank hit on toggle)
         bakeAhead(true).then(() => {
-          if (bakeOn && items[index] === it) ensureBake(it.name, g.blob, wantRatio(g.bpm));
+          // by NAME (the object identity dies if refreshQueue rebuilds items)
+          if (bakeOn && items[index]?.name === it.name) ensureBake(it.name, g.blob, wantRatio(g.bpm));
         });
       } else {
         bakeAhead();

@@ -1,5 +1,4 @@
-import { SoundTouchNode } from "@soundtouchjs/audio-worklet";
-import processorUrl from "@soundtouchjs/audio-worklet/processor?url";
+import rbProcessorUrl from "./rb-processor.js?url";
 
 // The engine (Frank 2026-11-18): time-stretch from day one — pitch and tempo
 // travel independently. 432 = the pitch side (A=432 ≈ −31.77 cents), ±bpm =
@@ -56,7 +55,7 @@ export class Engine {
   master: GainNode | null = null; // public: keeps the graph head referenced
   private lane: GainNode | null = null;
   private trackGain: GainNode | null = null; // loudnorm: one static gain per track
-  private node: SoundTouchNode | null = null;
+  private node: AudioWorkletNode | null = null; // the pitch stage (rubber band)
   private endGain: GainNode | null = null; // the end-of-song fade (below)
   private low: BiquadFilterNode | null = null; // the tone: bass side
   private high: BiquadFilterNode | null = null; // the tone: treble side
@@ -104,7 +103,16 @@ export class Engine {
       let ctx: AudioContext;
       try { ctx = new AudioContext({ sampleRate: 48000 }); }
       catch { ctx = new AudioContext(); }
-      await SoundTouchNode.register(ctx, processorUrl);
+      // rubber band's pitch stage: its worklet, booted from the wasm binary
+      await ctx.audioWorklet.addModule(rbProcessorUrl);
+      const node = new AudioWorkletNode(ctx, "rb-pitch", {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+      });
+      // the wasm binary travels to the worklet (worklets can't fetch everywhere)
+      fetch("/st/rubberband.wasm")
+        .then((r) => r.arrayBuffer())
+        .then((b) => node.port.postMessage({ wasm: b }, [b]))
+        .catch(() => { /* boot failed - the worklet passes audio through dry */ });
       const master = ctx.createGain();
       master.gain.value = 1; // output level: the fades have their own nodes (endGain/trackGain)
       // the room's headroom lives in its OWN node (Frank 2026-12-24: the 0.7
@@ -115,7 +123,6 @@ export class Engine {
       room.gain.value = 1;
       master.connect(room);
       room.connect(ctx.destination);
-      const node = new SoundTouchNode({ context: ctx });
       // the tone (Frank 2026-12-22: "neutral, bass or treble heavy") - two
       // shelves after the pitch/tempo work, so the knob hears the same tilt
       const low = ctx.createBiquadFilter();
@@ -388,8 +395,10 @@ export class Engine {
     // auto-432 (roadmap #7): a 432 source shifts 0, a 442 source shifts
     // -39.8c, an unknown source assumes 440 and shifts -31.766c
     const cents = this.keySemis * 100 + (this.is432 ? CENTS_432 - (this.trackCents ?? 0) : 0);
-    this.node.pitch.value = Math.pow(2, cents / 1200);
-    this.node.playbackRate.value = this.tempo;
+    // the element plays at rate = tempo (pitching everything up by tempo);
+    // the worklet divides that back out and adds the key/432 shift on top
+    const p = this.node.parameters.get("pitchScale");
+    if (p) p.value = Math.pow(2, cents / 1200) / this.tempo;
     if (this.el) this.el.playbackRate = this.tempo;
   }
 

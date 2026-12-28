@@ -202,8 +202,18 @@ export class Engine {
     keep.ontimeupdate = () => {
       if (this.ctx && this.ctx.state === "suspended") void this.ctx.resume();
       if (this.playing && this.el && this.el.src && this.el.paused && !this.el.ended) {
-        void this.el.play().catch(() => {});
-      }
+        // an OS interruption (a ride alert, a call) pauses our element.
+        // resuming IMMEDIATELY overlaps the two sounds and clips - Frank
+        // 2026-12-28: "when I got some sound alert... then the sound in the
+        // playback was all distorted". give the interruption a few seconds
+        // to pass, THEN resume (a real stall just waits a beat longer).
+        const now = performance.now();
+        if (!this.pauseAt) this.pauseAt = now;
+        if (now - this.pauseAt > 3000) {
+          this.pauseAt = 0;
+          void this.el.play().catch(() => {});
+        }
+      } else this.pauseAt = 0;
       this.tickFade();
       // the crossfade: tell the page the tail is near (it stages the next
       // song), and start the overlap once the next is staged
@@ -436,6 +446,8 @@ export class Engine {
   // the playbar dot listens here (Frank 2026-12-28): knob moves must
   // re-test the rate, not trust the last load
   onTune: (() => void) | null = null;
+  // when an OS interruption paused us (see attachKeepalive) - resume waits
+  private pauseAt = 0;
 
   play(): void {
     if (!this.el || !this.el.src) return;

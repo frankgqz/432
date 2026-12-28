@@ -500,11 +500,17 @@ export function initPlayer(): void {
   bakeOn = bakeChk.checked;
   engine.onTune = paintDot; // the dot re-checks on every knob move
   // the pre-render queue line (Frank 2026-12-28: "some kind of indicator
-  // that it's baking the next song") - reads the queue, dies when idle
+  // that it's baking the next song") - reads the queue, dies when idle.
+  // the pip is the status (Frank: "I can't tell the status of rendering of
+  // the next song. maybe a dot, flashing dot, orange dot etc."): flashing
+  // orange = rendering right now, dim = waiting its turn, gone = nothing
   onBake((s) => {
-    const el = $("bakeq");
-    el.textContent = s.rendering ? `pre-rendering: ${s.rendering}` : s.queued ? `pre-rendering: ${s.queued} queued` : "";
-    el.title = s.rendering ? "rendering the next song's tempo variant on this device" : "";
+    const pip = $("bakepip");
+    const txt = $("bakeqtext");
+    pip.className = s.rendering ? "on" : s.queued ? "queued" : "off";
+    txt.textContent = s.rendering ? `pre-rendering: ${s.rendering}`
+      : s.queued ? `pre-rendering: ${s.queued} queued` : "";
+    txt.title = s.rendering ? "rendering the next song's tempo variant on this device" : "";
   });
   if (bakeOn) persistStore();
   bakeChk.onchange = () => {

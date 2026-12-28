@@ -89,7 +89,10 @@
 }
 
 /* the pre-render queue line (Frank 2026-12-28: "some kind of indicator
-   that it's baking the next song") - dim, one line, gone when idle */
+   that it's baking the next song") - dim, one line, gone when idle.
+   the pip: flashing orange while a render runs (Frank: "I can't tell the
+   status of rendering of the next song. maybe a dot, flashing dot, orange
+   dot etc.") */
 #bakeq {
   font-size: 0.62rem;
   color: var(--dim);
@@ -97,6 +100,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   min-height: 0.9em;
+}
+#bakepip {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: #e0a33e;
+}
+#bakepip.on { animation: pipflash 1s ease-in-out infinite; }
+#bakepip.queued { opacity: .45; }
+#bakepip.off { display: none; }
+@keyframes pipflash {
+  50% { opacity: .15; }
 }
 
 #title {

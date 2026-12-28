@@ -21,7 +21,10 @@
 
 // ProcessRealTime (1) | PitchHighConsistency (0x04000000)
 const REALTIME_OPTS = 1 | 67108864;
-const RING = 16384, MASK = 16383; // one slot reserved so W==R means empty
+const RING = 65536, MASK = 65535; // one slot reserved so W==R means empty
+// 64k frames (1.36s) of burst headroom: bursty input under CPU pressure used
+// to overflow a 16k ring -> bulk frame drops (Frank 2026-12-28: "occasionally
+// it super speeds up")
 const BACKLOG_CAP = 8192; // 170ms: shed drift excess rather than grow lag
 
 class RBPitchProcessor extends AudioWorkletProcessor {
@@ -120,7 +123,13 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     for (let c = 0; c < chs; c++) {
       const src = this.ring[c];
       for (let i = 0; i < take; i++) dst[c][i] = src[(this.ringR + i) & MASK];
-      dst[c].fill(0, take); // underrun costs silence, never a repeat
+      // underrun: decay to silence instead of a hard cut. a step from full
+      // amplitude to 0 IS the "cracking and popping" (Frank 2026-12-28) -
+      // the tail slides down instead of snapping
+      if (take < len) {
+        let last = take > 0 ? dst[c][take - 1] : 0;
+        for (let i = take; i < len; i++) { last *= 0.85; dst[c][i] = last; }
+      }
     }
     this.ringR = (this.ringR + take) & MASK;
   }
@@ -171,9 +180,12 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     }
 
     // drift valve: a phase vocoder balances in/out only over the long run -
-    // a creeping backlog becomes audible lag, so shed the excess oldest
+    // a creeping backlog becomes audible lag. shed GRADUALLY (a few frames
+    // per quantum): the old bulk shed dropped hundreds of ms at once = the
+    // jump-forward Frank called "occasionally it super speeds up"
     const back = (this.ringW - this.ringR) & MASK;
-    if (back > BACKLOG_CAP) this.ringR = (this.ringR + (back - BACKLOG_CAP)) & MASK;
+    const excess = back - BACKLOG_CAP;
+    if (excess > 0) this.ringR = (this.ringR + Math.min(excess, 8)) & MASK;
 
     this.popRing(out, out[0].length, chs);
     return true;

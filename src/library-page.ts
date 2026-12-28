@@ -716,7 +716,12 @@ document.addEventListener("click", (e) => {
       const wrap = keyChipBtn.closest(".menuwrap") as HTMLElement;
       const was = wrap.classList.contains("open");
       document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
-      if (!was) wrap.classList.add("open");
+      if (!was) {
+        wrap.classList.add("open");
+        // viewport-centred popover: only the VERTICAL anchor follows the chip
+        const menu = wrap.querySelector(".keymenu") as HTMLElement | null;
+        if (menu) menu.style.top = `${keyChipBtn.getBoundingClientRect().bottom + 6}px`;
+      }
       return;
     }
     const cur = state.filterTags.get(sel[0]);

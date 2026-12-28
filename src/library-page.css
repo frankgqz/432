@@ -175,6 +175,13 @@ html, body {
   grid-template-columns: repeat(3, 1fr);
   min-width: 212px;
   gap: 3px;
+  /* viewport-centred (Frank: "the key popover is coming off the page, maybe
+     centre it or make it left aligned in the viewport") - the old right:0
+     anchor swung it off the left edge. top is set in JS from the chip rect */
+  position: fixed;
+  left: 50vw;
+  right: auto;
+  transform: translateX(-50%);
 }
 .menuwrap.open .menu.keymenu { display: grid; }
 .menuwrap .menu.keymenu .chip { justify-content: space-between; }

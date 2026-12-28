@@ -203,7 +203,17 @@ function scheduleCurrentBake(): void {
   window.clearTimeout(bakeTimer);
   bakeTimer = window.setTimeout(() => {
     const it = items[index];
-    if (bakeOn && it && curGot) ensureBake(it.name, curGot.blob, snap5(engine.tempo));
+    const g = curGot;
+    if (!bakeOn || !it || !g) return;
+    // a tempo nudge moves the NEXT song's target cell too - re-queue it
+    // (deadline) FIRST, then the current song's own settled replay. same
+    // next-first order as the settle timer; both used to race and the
+    // playing song's request landed first (Frank: "still sometimes
+    // rendering the playing song not the next").
+    const ratio = snap5(engine.tempo);
+    bakeAhead(true).then(() => {
+      if (bakeOn && items[index] === it) ensureBake(it.name, g.blob, ratio);
+    });
   }, 5000);
 }
 
@@ -229,7 +239,9 @@ engine.onTail = (wall) => {
       const bake = bakeOn ? await getBake(items[want].name, ratio, got.blob.size) : null;
       if (armedIdx !== want) return; // the await above may have been skipped past
       engine.armNext(got.blob, bake, bake ? ratio : 1);
-      if (bakeOn && !bake) ensureBake(items[want].name, got.blob, ratio);
+      // this IS the next song and it plays in seconds - urgent, so it never
+      // sits behind the current song's opportunistic bake
+      if (bakeOn && !bake) ensureBake(items[want].name, got.blob, ratio, true);
     }).catch(() => { armedIdx = -1; });
   }
 };
@@ -567,8 +579,16 @@ export function initPlayer(): void {
     if (bakeOn) {
       persistStore();
       const it = items[index];
-      if (it && curGot) ensureBake(it.name, curGot.blob, wantRatio(curGot.bpm));
-      bakeAhead();
+      const g = curGot;
+      if (it && g) {
+        // next-first, then this song's own replay (was current-first = the
+        // "renders the playing song" bug Frank hit on toggle)
+        bakeAhead(true).then(() => {
+          if (bakeOn && items[index] === it) ensureBake(it.name, g.blob, wantRatio(g.bpm));
+        });
+      } else {
+        bakeAhead();
+      }
     }
   };
   // the tempo knob survives a reload too (Frank 2026-12-28: it was the one

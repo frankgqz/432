@@ -1,4 +1,8 @@
-import rbProcessorUrl from "./rb-processor.js?url";
+// the worklet is served VERBATIM from /st (like rubberband.wasm) - the
+// ?url bundling emitted the wrong asset (a 748b polyfill) under its name, so
+// addModule got a non-worklet and AudioWorkletNode("rb-pitch") failed to build.
+// one source of truth: public/st/rb-processor.js
+const rbProcessorUrl = "/st/rb-processor.js";
 
 // The engine (Frank 2026-11-18): time-stretch from day one — pitch and tempo
 // travel independently. 432 = the pitch side (A=432 ≈ −31.77 cents), ±bpm =
@@ -285,6 +289,10 @@ export class Engine {
     this.elOut = this.srcOut = this.gainOut = null;
     this.objUrlOut = null;
     this.crossing = false;
+    // clear the worklet's carry-over (old ring frames + rubber band latency)
+    // or the new song's audio piles onto the stale backlog, overflows, and
+    // the drop-oldest catch-up plays it fast for a few seconds (Frank 2026-12-28)
+    this.node?.port.postMessage({ reset: true });
     this.attachEl();
     // blob = the SOURCE (analysis reads it); play = what the element plays
     // (a tempo bake, or null for the source itself)
@@ -426,6 +434,25 @@ export class Engine {
   }
   get playRate(): number {
     return this.tempo / this.bakedAt;
+  }
+
+  // probe (Frank 2026-12-28): did the ring drop frames (= audio ran fast to
+  // catch up)? reset() clears the counter at every track load, so a clean
+  // transition shows dropped: 0.
+  ringStats(): Promise<{ dropped: number; backlog: number } | null> {
+    return new Promise((res) => {
+      const node = this.node;
+      if (!node) return res(null);
+      const on = (e: MessageEvent): void => {
+        const d = (e.data || {}) as { stats?: { dropped: number; backlog: number } };
+        if (!d.stats) return;
+        node.port.removeEventListener("message", on);
+        res(d.stats);
+      };
+      node.port.addEventListener("message", on);
+      node.port.start(); // start() is required or incoming messages never dispatch
+      node.port.postMessage("stats");
+    });
   }
 
   private applyTuning(): void {

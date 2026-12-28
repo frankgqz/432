@@ -48,7 +48,33 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       if (e.data && e.data.wasm) this.boot(e.data);
       else if (e.data === "ping") this.port.postMessage({ pong: !!this.state });
+      else if (e.data && e.data.reset) this.reset();
+      else if (e.data === "stats") {
+        // probe: did we drop frames (= the audio ran fast to catch up)?
+        this.port.postMessage({
+          stats: {
+            dropped: this.dropped,
+            backlog: (this.ringW - this.ringR) & MASK,
+          },
+        });
+      }
     };
+  }
+
+  // a track load must leave NO backlog behind (Frank 2026-12-28: "when going
+  // to next song it catches up and the music plays really quick for a few
+  // seconds"). the previous song's un-drained ring frames + rubber band's
+  // internal latency were riding into the next song; the new audio piled on
+  // top, overflowed, and the drop-oldest catch-up sped it up. zero the ring
+  // AND reset the engine so each song starts clean.
+  reset() {
+    this.ringW = 0;
+    this.ringR = 0;
+    this.dropped = 0;
+    if (this.ex && this.state) {
+      this.ex.rb_reset(this.state);
+      this.scale = NaN; // re-apply pitch on the next quantum
+    }
   }
 
   // wasm memory GROWS, which detaches the old views - rebuild only then.
@@ -185,7 +211,11 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     // jump-forward Frank called "occasionally it super speeds up"
     const back = (this.ringW - this.ringR) & MASK;
     const excess = back - BACKLOG_CAP;
-    if (excess > 0) this.ringR = (this.ringR + Math.min(excess, 8)) & MASK;
+    if (excess > 0) {
+      const shed = Math.min(excess, 8);
+      this.ringR = (this.ringR + shed) & MASK;
+      this.dropped += shed;
+    }
 
     this.popRing(out, out[0].length, chs);
     return true;

@@ -34,6 +34,8 @@ export interface PlayItem {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const engine = new Engine();
+// live ring probe (verification only): window.__ring() -> { dropped, backlog }
+(window as unknown as Record<string, unknown>).__ring = () => engine.ringStats();
 
 let items: PlayItem[] = [];
 let index = -1;

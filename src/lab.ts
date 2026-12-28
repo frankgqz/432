@@ -2,8 +2,9 @@
 // A = current SoundTouchJS worklet · C = native SoundTouch (wasm) · B = Rubber Band (wasm)
 import { processOffline } from "@soundtouchjs/audio-worklet";
 import processorUrl from "@soundtouchjs/audio-worklet/processor?url";
-import rbProcessorUrl from "./rb-processor.js?url";
 import { RubberBandInterface, RubberBandOption } from "@ainsej/rubberband-wasm";
+// worklet served verbatim from /st (see audio.ts) - the ?url bundling bug
+const rbProcessorUrl = "/st/rb-processor.js";
 
 const EXCERPT_SECS = 20;
 const $ = (id: string) => document.getElementById(id) as HTMLElement;

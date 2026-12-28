@@ -98,7 +98,12 @@ export class Engine {
 
   private async ensure(): Promise<void> {
     if (!this.ctx) {
-      const ctx = new AudioContext();
+      // 48k pinned (Frank 2026-12-27, hygiene pass): the shelf masters ARE
+      // 48k (probed 3/3) and phone output runs 48k - pinning kills the decode
+      // resample a device-default rate would insert. falls back free.
+      let ctx: AudioContext;
+      try { ctx = new AudioContext({ sampleRate: 48000 }); }
+      catch { ctx = new AudioContext(); }
       await SoundTouchNode.register(ctx, processorUrl);
       const master = ctx.createGain();
       master.gain.value = 1; // output level: the fades have their own nodes (endGain/trackGain)
@@ -464,12 +469,27 @@ export class Engine {
     this.play();
   }
 
-  setKey(semis: number): void { this.keySemis = Math.max(-12, Math.min(12, semis)); this.applyTuning(); }
+  // combined-stress guard (Frank 2026-12-27: "keep tempo/key from both being
+  // extreme at once") - each axis resamples the audio, so stacked extremes
+  // compound the artifacts. budget: |keySemis|/12 + |tempo-1|/0.5 <= 1.5 -
+  // either axis alone gets FULL range; only both pegged together gets
+  // reined in (key 12 caps tempo at 0.75..1.25, tempo 1.5 caps key at +/-6).
+  static readonly STRESS_BUDGET = 1.5;
+
+  setKey(semis: number): void {
+    const headroom = Engine.STRESS_BUDGET - Math.abs(this.tempo - 1) / 0.5;
+    const cap = Math.max(0, Math.min(12, headroom * 12));
+    this.keySemis = Math.max(-cap, Math.min(cap, Math.round(semis)));
+    this.applyTuning();
+  }
   setTempo(t: number): void {
     // 5% steps live on the +/- buttons (Frank 2026-12-27); setTempo itself
     // stays exact - the mix matcher's ratios (and its 4% band) are finer
     // than any grid, so quantizing here would undo the matcher
-    this.tempo = Math.max(0.75, Math.min(1.5, t));
+    t = Math.max(0.75, Math.min(1.5, t));
+    const headroom = Engine.STRESS_BUDGET - Math.abs(this.keySemis) / 12;
+    const dev = Math.max(0, Math.min(0.5, headroom * 0.5));
+    this.tempo = Math.max(1 - dev, Math.min(1 + dev, t));
     this.applyTuning();
     this.tickFade();
   }

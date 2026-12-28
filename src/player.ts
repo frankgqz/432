@@ -198,7 +198,9 @@ function measure(chans: Float32Array[], sampleRate: number): Promise<Measured> {
 // measure a song's votes standalone (the row menu's re-analyze, Frank
 // 2026-12-23) - the same analyzers the heal lane runs
 export async function analyzeBlob(blob: Blob): Promise<AnalysisInfo & { lufs: number | null }> {
-  const ac = new AudioContext();
+  // 48k like the engine (Frank 2026-12-27 hygiene) - analysis sees the same
+  // samples on every device whatever the OS default rate is
+  const ac = new AudioContext({ sampleRate: 48000 });
   try {
     const buf = await ac.decodeAudioData(await blob.arrayBuffer());
     return await measure(pcmOf(buf), buf.sampleRate);

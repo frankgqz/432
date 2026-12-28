@@ -164,13 +164,17 @@ async function renderRubber(buf: AudioBuffer, tempo: number, semis: number): Pro
 
 // ---------- tempo bake A/B (Frank 2026-12-28: settle-test before building the bake) ----------
 // LIVE = today's player, rendered offline: the browser resamples at playbackRate
-// (the tape effect), the shipped worklet divides the pitch back out. Note the
-// buffer-source resampler is Chrome's, same family as the element's — close
-// enough to judge artifacts, though not guaranteed bit-identical to the app.
-// BAKE = the proposal: Rubber Band offline at that tempo (pitch untouched),
-// played at 1.0 later. Key slider ignored here — this test is the tempo axis.
-async function renderLive2Step(buf: AudioBuffer, tempo: number): Promise<AudioBuffer> {
-  const frames = Math.ceil(buf.length / tempo) + 4096;
+// (the tape effect, pitching up by tempo), the shipped worklet divides that out
+// and adds the key — the app's exact formula: pitchScale = 2^(semis/12) / tempo.
+// BAKE = the proposal: Rubber Band offline bakes the tempo into the file (pitch
+// untouched), then the worklet applies ONLY the key live — key taps stay
+// instant, only tempo gets baked.
+// At key 0 the worklet's job differs sharply: live compensates /tempo (e.g.
+// -3.86 st at 1.25x), bake is pure. Moving the key slider shows how the two
+// chains split the pitch work differently (they can even trade places when key
+// cancels the tape pitch-up) — judge the pair at your usual setting too.
+async function renderWorkletPass(buf: AudioBuffer, pitchScale: number, playbackRate: number): Promise<AudioBuffer> {
+  const frames = Math.ceil(buf.length / playbackRate) + 4096;
   const ctx = new OfflineAudioContext(buf.numberOfChannels, frames, buf.sampleRate);
   await ctx.audioWorklet.addModule(rbProcessorUrl);
   const node = new AudioWorkletNode(ctx, "rb-pitch", {
@@ -186,18 +190,27 @@ async function renderLive2Step(buf: AudioBuffer, tempo: number): Promise<AudioBu
     });
     if (ok) break;
   }
-  node.parameters.get("pitchScale")!.value = 1 / tempo;
+  node.parameters.get("pitchScale")!.value = pitchScale;
   const src = ctx.createBufferSource();
   src.buffer = buf;
-  src.playbackRate.value = tempo;
+  src.playbackRate.value = playbackRate;
   src.connect(node);
   node.connect(ctx.destination);
   src.start();
   return ctx.startRendering();
 }
 
-async function renderBake(buf: AudioBuffer, tempo: number): Promise<AudioBuffer> {
-  return renderRubber(buf, tempo, 0); // offline ceiling engine, pitch = 1
+function keyScale(semis: number): number {
+  return Math.pow(2, semis / 12);
+}
+
+async function renderLive2Step(buf: AudioBuffer, tempo: number, semis: number): Promise<AudioBuffer> {
+  return renderWorkletPass(buf, keyScale(semis) / tempo, tempo); // the app's exact formula
+}
+
+async function renderBake(buf: AudioBuffer, tempo: number, semis: number): Promise<AudioBuffer> {
+  const baked = await renderRubber(buf, tempo, 0); // tempo into the file, pitch untouched
+  return semis === 0 ? baked : renderWorkletPass(baked, keyScale(semis), 1); // key stays live
 }
 
 const tRendered: Record<string, AudioBuffer | null> = { live: null, bake: null };
@@ -210,12 +223,13 @@ function tSay(msg: string, err = false) {
 $("tRender").addEventListener("click", async () => {
   try {
     const buf = excerpt();
-    const tempo = +($("tempo") as HTMLInputElement).value;
-    tSay(`rendering live 2-step at ${tempo.toFixed(2)}×…`);
-    tRendered.live = await renderLive2Step(buf, tempo);
-    tSay(`rendering baked at ${tempo.toFixed(2)}×…`);
-    tRendered.bake = await renderBake(buf, tempo);
-    tSay(`pair ready at ${tempo.toFixed(2)}× — tap to switch`);
+    const tempo = +(($("tempo") as HTMLInputElement).value);
+    const semis = +(($("key") as HTMLInputElement).value);
+    tSay(`rendering live 2-step at ${tempo.toFixed(2)}x / ${semis} st...`);
+    tRendered.live = await renderLive2Step(buf, tempo, semis);
+    tSay(`rendering baked at ${tempo.toFixed(2)}x / ${semis} st...`);
+    tRendered.bake = await renderBake(buf, tempo, semis);
+    tSay(`pair ready at ${tempo.toFixed(2)}x / ${semis} st - tap to switch`);
   } catch (e) { tSay(String(e), true); }
 });
 function tPlay(key: string) {

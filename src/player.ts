@@ -108,8 +108,15 @@ async function start(i: number): Promise<void> {
     window.clearTimeout(settleTimer);
     settleTimer = window.setTimeout(() => {
       if (items[index] !== it) return; // he moved on
-      bakeAhead(true); // the deadline job first: due at this song's end
-      if (!bake) ensureBake(it.name, got.blob, ratio); // own re-play, no deadline
+      // ORDER MATTERS (Frank 2026-12-28: "prerender seems to be on current
+      // song and not next song"): the next song's request crosses two async
+      // hops (load -> getBake) while the current song's own has one - the
+      // current's job arrived first and the queue took it. queue the
+      // DEADLINE job first, and only ask for the current song's own replay
+      // bake AFTER it has landed.
+      bakeAhead(true).then(() => {
+        if (bakeOn && !bake && items[index] === it) ensureBake(it.name, got.blob, ratio);
+      });
     }, SETTLE_MS);
   }
 }
@@ -137,14 +144,16 @@ function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): vo
 // the next song bakes NOW if it is already on this device. never fetches:
 // a bake must not turn into an unrequested download (Frank 2026-12-25).
 // urgent = its deadline is the current song's end, so it jumps the queue.
-function bakeAhead(urgent = false): void {
+// returns when the request has LANDED (or been skipped) so callers can
+// sequence behind it.
+function bakeAhead(urgent = false): Promise<void> {
   const nxt = items[(index + 1) % items.length];
-  if (!nxt || !nxt.cached?.()) return;
-  void nxt.load().then((got) => {
-    void getBake(nxt.name, wantRatio(got.bpm), got.blob.size).then((b) => {
+  if (!nxt || !nxt.cached?.()) return Promise.resolve();
+  return nxt.load().then((got) =>
+    getBake(nxt.name, wantRatio(got.bpm), got.blob.size).then((b) => {
       if (!b) requestBake(nxt.name, got.blob, wantRatio(got.bpm), urgent);
-    });
-  }).catch(() => { /* no bake, no harm */ });
+    })
+  ).catch(() => { /* no bake, no harm */ });
 }
 
 // Frank's settle trigger (2026-12-28): bake work only starts once the

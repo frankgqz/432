@@ -290,8 +290,23 @@
  first cut only checked at load, so knob moves left green lying ("it
  doesn't check if it's actually green" : Frank). Dot is a SIBLING of
  #title (title is set via textContent).
-- The checkbox is "bpm bake" and sits INSIDE the bpm knob pill (Frank
- 2026-12-28: "'bpm bake' checkbox next to bpm").
+- The checkbox is "pre-render" and sits INSIDE the bpm knob pill (Frank
+ 2026-12-28: "'bpm bake' checkbox next to bpm" then "rename it to pre-
+ render"). the word in the UI is now pre-render / pre-rendering; code
+ identifiers still say bake.
+- Pre-render queue (Frank 2026-12-28: "played the whole baked song and the
+ next song wasn't baked yet, phone not fast enough?" - it was the QUEUE,
+ not the phone): (1) settle trigger - no bake work until the current song
+ has played 20s (SETTLE_MS); a skip hunt queues NOTHING. (2) the NEXT
+ song's bake is urgent - it jumps the queue (deadline = song end); the
+ current song's own bake waits behind it. (3) pruneQueue on every start -
+ jobs for songs he skipped past are dropped (they get their turn when
+ they are next up again - Frank's ruling). (4) the worker posts a
+ heartbeat every ~2s of audio and the watchdog only kills on 120s of
+ SILENCE - the old fixed 120s cap silently killed every slow phone
+ render. (5) #bakeq line under the title shows "pre-rendering: <song>".
+- ~unshipped chip removed (Frank 2026-12-28: "remove unshipped tag") -
+ only ~shipped remains in the computed chips.
 
 ## Conventions & gotchas
 - UI: row re-renders (saves, moves, the poller) carry focus + caret

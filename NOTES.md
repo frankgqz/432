@@ -275,6 +275,18 @@
  and the edge serves 500s for the new hashed chunks. Deploys go through
  the host lane (frank-pc). Verify by fetch status of the hashed asset,
  not by the command's exit code.
+- Wobble lesson (Frank 2026-12-28: "tempo shifts to fast and slow and off
+ pace"): CPU load ALONE wasn't the bug - the rb-processor ring turned
+ starvation into audible slips. Three fixes now in: retrieve is capped by
+ ring free space (a latency burst can't wrap the ring), overflow drops the
+ OLDEST contiguous frames (skip > scrambled), the heap views are cached
+ (a fresh 16MB Float32Array per quantum = GC churn on the audio thread),
+ plus an 8192-frame backlog valve. The bake worker now yields every ~2s
+ of audio so its render can't pin a core against the sounding song.
+- Bake dot (Frank 2026-12-28): 8px dot left of the title - green =
+ pre-rendered tempo playing (element at rate 1.0), grey = original file
+ stretched live. It reads `engine.playingBaked`, so it flips on crossfade
+ promotion too. Dot is a SIBLING of #title (title is set via textContent).
 
 ## Conventions & gotchas
 - UI: row re-renders (saves, moves, the poller) carry focus + caret

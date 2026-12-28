@@ -404,10 +404,18 @@ export class Engine {
     return this.playing ? Math.min(this.el.currentTime * this.bakedAt, this.duration) : this.offset;
   }
 
-  // what the playbar's dot shows (Frank 2026-12-28: "a way to identify
-  // whether a baked-song is being played... maybe just a color indicator")
-  get playingBaked(): boolean {
-    return this.bakedAt !== 1;
+  // what the playbar's dot shows (Frank 2026-12-28): THREE honest states -
+  // "baked" ONLY when a pre-render is playing at rate 1.0 (zero resample);
+  // "residual" when a bake is loaded but the knob moved off its cell (the
+  // element stretches again); "live" when the original is what plays.
+  // Frank: "when I shift bpm up and down the green light stays on, it
+  // doesn't check if it's actually green" - so it re-checks the rate.
+  get playState(): "baked" | "residual" | "live" {
+    if (this.bakedAt === 1) return "live";
+    return Math.abs(this.tempo / this.bakedAt - 1) < 1e-6 ? "baked" : "residual";
+  }
+  get playRate(): number {
+    return this.tempo / this.bakedAt;
   }
 
   private applyTuning(): void {
@@ -422,7 +430,12 @@ export class Engine {
     const p = this.node.parameters.get("pitchScale");
     if (p) p.value = Math.pow(2, cents / 1200) / rate;
     if (this.el) this.el.playbackRate = rate;
+    this.onTune?.(); // the dot re-checks on EVERY rate change
   }
+
+  // the playbar dot listens here (Frank 2026-12-28): knob moves must
+  // re-test the rate, not trust the last load
+  onTune: (() => void) | null = null;
 
   play(): void {
     if (!this.el || !this.el.src) return;

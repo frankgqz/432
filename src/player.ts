@@ -61,15 +61,20 @@ function applyMeta(i: number, got: Loaded): void {
   setMedia();
 }
 
-// the bake dot (Frank 2026-12-28: "a color indicator"): green while the
-// playing file is a pre-rendered tempo variant, grey while the element
-// live-stretches the original. reads the engine, so it also flips when the
-// crossfade promotes the incoming song.
+// the bake dot (Frank 2026-12-28): green only when the playing file is a
+// pre-render AND actually running at rate 1.0 ("when I shift bpm up and down
+// the green light stays on, it doesn't check if it's actually green") -
+// amber = a bake is loaded but the knob moved off its cell, so the element
+// stretches again; grey = the original plays live-stretched. repaints on
+// every engine tune (engine.onTune), not just at load.
 function paintDot(): void {
   const el = $("bakedot");
-  const on = engine.playingBaked;
-  el.classList.toggle("baked", on);
-  el.title = on ? "pre-rendered tempo (played at 1.0)" : "original file (stretched live)";
+  const st = engine.playState;
+  el.classList.toggle("baked", st === "baked");
+  el.classList.toggle("residual", st === "residual");
+  el.title = st === "baked" ? "pre-rendered tempo (played at 1.0)"
+    : st === "residual" ? `pre-render loaded, but stretching again (${Math.round(engine.playRate * 1000) / 10}% of it)`
+    : "original file (stretched live)";
 }
 
 async function start(i: number): Promise<void> {
@@ -473,6 +478,7 @@ export function initPlayer(): void {
   const bakeChk = $("bakeChk") as HTMLInputElement;
   try { bakeChk.checked = localStorage.getItem("432.bake") === "on"; } catch { /* private mode */ }
   bakeOn = bakeChk.checked;
+  engine.onTune = paintDot; // the dot re-checks on every knob move
   if (bakeOn) persistStore();
   bakeChk.onchange = () => {
     bakeOn = bakeChk.checked;

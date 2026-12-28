@@ -45,6 +45,9 @@
             <button id="bpmDown" class="step">−</button>
             <div class="readout"><span class="micro">BPM</span><span id="bpmVal">100%</span></div>
             <button id="bpmUp" class="step">+</button>
+            <label class="step bake" title="bpm bake: pre-render shifted songs in the background, so playback needs no stretching">
+              <input type="checkbox" id="bakeChk"> bpm bake
+            </label>
           </div>
         </div>
         <div class="subrow">
@@ -54,9 +57,6 @@
           <button id="fadeBtn" class="step" title="end-of-song fade on/off">fade · on</button>
           <button id="mixBtn" class="step" title="tempo match: play every song near one bpm">mix · off</button>
           <button id="bandBtn" class="step" title="bound: the most any song may be stretched (∞ = no limit)">bound · ∞</button>
-          <label class="step bake" title="bake: pre-render shifted songs in the background, so playback needs no stretching">
-            <input type="checkbox" id="bakeChk"> bake
-          </label>
         </div>
       </div>
     </div>

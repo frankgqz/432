@@ -84,6 +84,9 @@
 #bakedot.baked {
   background: #5fd39a;
 }
+#bakedot.residual {
+  background: #e0a33e;
+}
 
 #title {
   font-size: 1.05rem;

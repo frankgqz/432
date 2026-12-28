@@ -512,9 +512,9 @@ export class Engine {
     this.applyTuning();
   }
   setTempo(t: number): void {
-    // 5% steps live on the +/- buttons (Frank 2026-12-27); setTempo itself
-    // stays exact - the mix matcher's ratios (and its 4% band) are finer
-    // than any grid, so quantizing here would undo the matcher
+    // 5% steps live on the +/- buttons and the mix matcher (both land on
+    // the grid now); setTempo stays exact so a mid-song residual stretch
+    // is never re-quantized behind the matcher's back
     t = Math.max(0.75, Math.min(1.5, t));
     const headroom = Engine.STRESS_BUDGET - Math.abs(this.keySemis) / 12;
     const dev = Math.max(0, Math.min(0.5, headroom * 0.5));

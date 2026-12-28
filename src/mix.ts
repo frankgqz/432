@@ -4,7 +4,9 @@
 // guesses into the felt band (70 reads as 140, 220 reads as 110) and the
 // ratio pulls each song to the target tempo - clamped by the rubber band.
 export const MIX_TARGETS = [115, 128, 138];
-export const MIX_BOUNDS = [Infinity, 0.04, 0.08, 0.2];
+// the bound ladder (Frank 2026-12-28: "5% 10% 20%") - each rung admits one
+// more cell tier: 5% = ±5, 10% = ±5/±10, 20% = ±5/±10/±15/±20
+export const MIX_BOUNDS = [Infinity, 0.05, 0.1, 0.2];
 
 // the fold: trust the number inside 80-175, double/halve outside it
 // (Frank: "if it's 70 it's treated as 140 as it's below the 90")
@@ -23,8 +25,8 @@ export function foldBpm(bpm: number): number {
 // 5% CELLS (Frank 2026-12-28: "songs to only shift by increments of 5%
 // compared to their original bpm, so it can sit in these bake % more") -
 // every ratio lands on a multiple of 0.05, so the matcher, the manual ±5%
-// buttons and the bake cache all share one grid. the band limits which cells
-// are eligible (4% band = only 1.00 = no shift at all).
+// buttons and the bake cache all share one grid. the bound limits which
+// cells are eligible (5% bound = 0.95/1.00/1.05 only).
 export function snap5(ratio: number): number {
   return Math.round(ratio * 20) / 20;
 }

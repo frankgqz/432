@@ -79,15 +79,19 @@
  "fade in out" reads as dip, not overlap; overlap = later if wanted.
 - The AudioContext is created on first gesture (mobile autoplay rules).
 
-## Speed steps + tempo matching (Frank 2026-12-27)
+## Speed steps + tempo matching (Frank 2026-12-27, cells 2026-12-28)
 - ± bpm buttons step in 5% moves on a 5% grid (95% / 100% / 105% ...);
- `setTempo` itself keeps EXACT ratios - the mix matcher's 4% band is
- finer than any grid, so quantizing in the engine would undo the match.
+ the mix matcher lands on the same 5% cells (ratios snap to `k/20`, ties
+ prefer the cell nearer 1.00 - a song within ±2.5% of the target plays
+ at 0% shift). `setTempo` stays exact so mid-nudge residuals aren't
+ re-quantized behind the matcher's back.
 - `src/mix.ts`: `foldBpm` trusts 80-175 and doubles below / halves above
  (70 reads as 140); `MIX_TARGETS` = 115/128/138 (the `mix` button cycles
- off → 115 → 128 → 138); `MIX_BOUNDS` = [∞, 4%, 8%, 20%] (the `band`
- button cycles the rubber band). `mixRatio` = target / folded bpm,
- clamped to [1±bound]; 1 = leave alone. Chips keep the raw analysed
+ off → 115 → 128 → 138); `MIX_BOUNDS` = [∞, 5%, 10%, 20%] (Frank
+ 2026-12-28 "5% 10% 20%" - each rung admits one more cell tier: ±5 /
+ ±5,±10 / ±5,±10,±15,±20; the old 4% rung was dead under the cell grid).
+ `mixRatio` = target / folded bpm, clamped to [1±bound]; 1 = leave
+ alone. Chips keep the raw analysed
  values ("the chips remain as the analysed option").
 - 44100 = 210²; tempo/pitch changes are interpolated resampling, never
  sample-grid cuts - divisibility is not a constraint.
@@ -243,9 +247,9 @@
 - Cells: shifts are 5% steps of the song's own BPM (0/±5/±10/±15/±20/…)
  — `mixRatio` snaps the matcher to `k/20`, ties prefer the cell nearer
  1.00. A song within ±2.5% of the target stays at 0% (nearest-cell
- rounding). The bound toggle (∞ / 4% / 8% / 20%) caps which cells are
- reachable: 4% admits only 1.00 (never shifts), 8% = up to ±5%, 20% = up
- to ±20%.
+ rounding). The bound toggle (∞ / 5% / 10% / 20% - Frank's pick
+ 2026-12-28) caps which cells are reachable: 5% = up to ±5%, 10% = up
+ to ±10%, 20% = up to ±20%.
 - Timing: current song bakes while it plays (done mid-song); the NEXT
  song bakes ahead if already device-cached (never fetches — downloads
  stay per-row opt-in); a mid-song nudge stretches the residue live

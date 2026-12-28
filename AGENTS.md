@@ -17,7 +17,8 @@ project's law, live state, and learned lessons.
 - Tempo matching spec (Frank 2026-12-27): fold into 80-175 ("if it's 70
   it's treated as 140"), then warp to the mix target; rubber band = an
   option ("umm maybe there can be some rubber banding"); band toggles =
-  "no bound 4% 8% 20% (4 toggles)".
+  "no bound 4% 8% 20% (4 toggles)" → re-picked 5% 10% 20% on 2026-12-28
+  ("oh yeah 5% 10% 20%") once the 5% cell grid made 4% a dead rung.
 - Loudnorm target -20 LUFS ("the songs run kinda quiet, and I have more
   leeway in the volume knob to control the exact loudness" : Frank
   2026-11-24).

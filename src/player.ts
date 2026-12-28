@@ -57,7 +57,19 @@ function applyMeta(i: number, got: Loaded): void {
   curBpm = got.bpm ?? null;
   if (mixIdx) applyMix();
   $("title").textContent = items[i].title;
+  paintDot();
   setMedia();
+}
+
+// the bake dot (Frank 2026-12-28: "a color indicator"): green while the
+// playing file is a pre-rendered tempo variant, grey while the element
+// live-stretches the original. reads the engine, so it also flips when the
+// crossfade promotes the incoming song.
+function paintDot(): void {
+  const el = $("bakedot");
+  const on = engine.playingBaked;
+  el.classList.toggle("baked", on);
+  el.title = on ? "pre-rendered tempo (played at 1.0)" : "original file (stretched live)";
 }
 
 async function start(i: number): Promise<void> {

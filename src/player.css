@@ -65,6 +65,26 @@
 }
 
 /* the now-playing block */
+#titlerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* the bake dot (Frank 2026-12-28: "a color indicator" for whether the
+   playing file is a pre-rendered tempo variant or the original) */
+#bakedot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dim);
+}
+#bakedot.baked {
+  background: #5fd39a;
+}
+
 #title {
   font-size: 1.05rem;
   font-weight: 600;

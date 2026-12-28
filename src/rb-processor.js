@@ -8,9 +8,21 @@
 // worklet can't consume what hasn't arrived). That resamples, pitching things
 // up by the rate factor; this node divides that back out and applies the key/
 // 432 offset on top, via Rubber Band's phase vocoder instead of interpolation.
+//
+// 2026-12-28 night (Frank: "the tempo shifts to fast and slow and off pace"):
+// the ring had three starvation bugs that turned CPU pressure into audible
+// slips — (1) pushRing could wrap and overwrite unread frames (lost audio =
+// the song runs ahead), (2) retrieve could burst 32k frames at a 16k ring,
+// (3) a fresh 16MB heap view was allocated per quantum = GC churn on the
+// audio thread. now: retrieve is capped by free space, overflow drops the
+// OLDEST contiguous frames (a sliver of skip beats scrambled audio), the
+// backlog has a drift valve, and the heap views are cached until wasm
+// memory grows.
 
 // ProcessRealTime (1) | PitchHighConsistency (0x04000000)
 const REALTIME_OPTS = 1 | 67108864;
+const RING = 16384, MASK = 16383; // one slot reserved so W==R means empty
+const BACKLOG_CAP = 8192; // 170ms: shed drift excess rather than grow lag
 
 class RBPitchProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -24,17 +36,27 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     this.ex = null;
     this.state = 0;
     this.scale = NaN;
-    this.ring = [new Float32Array(16384), new Float32Array(16384)];
+    this.ring = [new Float32Array(RING), new Float32Array(RING)];
     this.ringW = 0;
     this.ringR = 0;
+    this.dropped = 0;
+    this.h32 = null;
+    this.hf = null;
     this.port.onmessage = (e) => {
       if (e.data && e.data.wasm) this.boot(e.data);
       else if (e.data === "ping") this.port.postMessage({ pong: !!this.state });
     };
   }
 
-  heap32() { return new Uint32Array(this.ex.memory.buffer); }
-  heapf32() { return new Float32Array(this.ex.memory.buffer); }
+  // wasm memory GROWS, which detaches the old views - rebuild only then.
+  // cached views: a fresh Float32Array over the whole memory per call was
+  // allocation churn 375x/sec on the audio thread (GC = glitches under load)
+  views() {
+    const buf = this.ex.memory.buffer;
+    if (this.hf && this.hf.buffer === buf) return;
+    this.h32 = new Uint32Array(buf);
+    this.hf = new Float32Array(buf);
+  }
 
   boot(data) {
     const imports = {
@@ -42,14 +64,14 @@ class RBPitchProcessor extends AudioWorkletProcessor {
       wasi_snapshot_preview1: {
         fd_write: () => 0, fd_read: () => 0, fd_seek: () => 0, fd_close: () => 0,
         environ_sizes_get: (pCount, pSize) => {
-          const h = this.heap32();
+          const h = new Uint32Array(this.ex.memory.buffer);
           h[pCount >> 2] = 0;
           h[pSize >> 2] = 0;
           return 0;
         },
         environ_get: () => 0,
         clock_time_get: (clk, prec, pOut) => {
-          const h = this.heap32();
+          const h = new Uint32Array(this.ex.memory.buffer);
           h[pOut >> 2] = 0;
           h[(pOut >> 2) + 1] = 0;
           return 0;
@@ -67,31 +89,40 @@ class RBPitchProcessor extends AudioWorkletProcessor {
       this.outPtr = ex.wasm_malloc(8);
       this.inBuf = [ex.wasm_malloc(4096 * 4), ex.wasm_malloc(4096 * 4)];
       this.outBuf = [ex.wasm_malloc(4096 * 4), ex.wasm_malloc(4096 * 4)];
-      const h = this.heap32();
-      h[this.inPtr >> 2] = this.inBuf[0];
-      h[(this.inPtr >> 2) + 1] = this.inBuf[1];
-      h[this.outPtr >> 2] = this.outBuf[0];
-      h[(this.outPtr >> 2) + 1] = this.outBuf[1];
+      this.views();
+      this.h32[this.inPtr >> 2] = this.inBuf[0];
+      this.h32[(this.inPtr >> 2) + 1] = this.inBuf[1];
+      this.h32[this.outPtr >> 2] = this.outBuf[0];
+      this.h32[(this.outPtr >> 2) + 1] = this.outBuf[1];
     });
   }
 
+  free() { return MASK - ((this.ringW - this.ringR) & MASK); }
+
   pushRing(src, len) {
+    const free = this.free();
+    if (len > free) {
+      // drop the OLDEST frames to make room. contiguous audio beats wrapped
+      // garbage: a skip is momentary, scrambled frames are an artifact
+      this.dropped += len - free;
+      this.ringR = (this.ringR + (len - free)) & MASK;
+    }
     for (let c = 0; c < 2; c++) {
       const dst = this.ring[c];
-      for (let i = 0; i < len; i++) dst[(this.ringW + i) & 16383] = src[c][i];
+      for (let i = 0; i < len; i++) dst[(this.ringW + i) & MASK] = src[c][i];
     }
-    this.ringW = (this.ringW + len) & 16383;
+    this.ringW = (this.ringW + len) & MASK;
   }
 
   popRing(dst, len, chs) {
-    const avail = (this.ringW - this.ringR) & 16383;
+    const avail = (this.ringW - this.ringR) & MASK;
     const take = Math.min(len, avail);
     for (let c = 0; c < chs; c++) {
       const src = this.ring[c];
-      for (let i = 0; i < take; i++) dst[c][i] = src[(this.ringR + i) & 16383];
-      dst[c].fill(0, take);
+      for (let i = 0; i < take; i++) dst[c][i] = src[(this.ringR + i) & MASK];
+      dst[c].fill(0, take); // underrun costs silence, never a repeat
     }
-    this.ringR = (this.ringR + take) & 16383;
+    this.ringR = (this.ringR + take) & MASK;
   }
 
   process(inputs, outputs, params) {
@@ -113,8 +144,9 @@ class RBPitchProcessor extends AudioWorkletProcessor {
       this.scale = scale;
     }
 
+    this.views();
+    const h = this.hf;
     if (n > 0) {
-      const h = this.heapf32();
       for (let c = 0; c < 2; c++) {
         const src = inp[Math.min(c, inp.length - 1)];
         h.set(src, this.inBuf[c] >> 2);
@@ -122,18 +154,26 @@ class RBPitchProcessor extends AudioWorkletProcessor {
       this.ex.rb_process(this.state, this.inPtr, n, 0);
     }
 
-    // drain whatever rubber band has ready into the ring
+    // drain whatever rubber band has ready into the ring - capped by FREE
+    // SPACE so a latency burst can never wrap the ring (frames left in the
+    // engine ride out the next quantum; nothing is corrupted)
     for (let guard = 0; guard < 8; guard++) {
+      const free = this.free();
+      if (free <= 0) break;
       const avail = this.ex.rb_available(this.state);
       if (avail <= 0) break;
-      const got = this.ex.rb_retrieve(this.state, this.outPtr, Math.min(avail, 4096));
+      const got = this.ex.rb_retrieve(this.state, this.outPtr, Math.min(Math.min(avail, 4096), free));
       if (got <= 0) break;
-      const h = this.heapf32();
       this.pushRing([
         h.subarray(this.outBuf[0] >> 2, (this.outBuf[0] >> 2) + got),
         h.subarray(this.outBuf[1] >> 2, (this.outBuf[1] >> 2) + got),
       ], got);
     }
+
+    // drift valve: a phase vocoder balances in/out only over the long run -
+    // a creeping backlog becomes audible lag, so shed the excess oldest
+    const back = (this.ringW - this.ringR) & MASK;
+    if (back > BACKLOG_CAP) this.ringR = (this.ringR + (back - BACKLOG_CAP)) & MASK;
 
     this.popRing(out, out[0].length, chs);
     return true;

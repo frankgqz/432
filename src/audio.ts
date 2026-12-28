@@ -404,6 +404,12 @@ export class Engine {
     return this.playing ? Math.min(this.el.currentTime * this.bakedAt, this.duration) : this.offset;
   }
 
+  // what the playbar's dot shows (Frank 2026-12-28: "a way to identify
+  // whether a baked-song is being played... maybe just a color indicator")
+  get playingBaked(): boolean {
+    return this.bakedAt !== 1;
+  }
+
   private applyTuning(): void {
     if (!this.node) return;
     // auto-432 (roadmap #7): a 432 source shifts 0, a 442 source shifts

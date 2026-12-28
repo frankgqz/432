@@ -69,6 +69,10 @@ self.addEventListener("message", async (e: MessageEvent<Req>) => {
     const data: Float32Array[] = Array.from({ length: ch }, () => new Float32Array(outFrames));
     let written = 0;
     let pos = 0;
+    // yield every ~2s of audio: a full-song render otherwise pins a core for
+    // minutes and starves the sounding song's audio thread (Frank 2026-12-28:
+    // "the tempo shifts to fast and slow... phone cpu is being taxed")
+    let sinceYield = 0;
     while (pos < total) {
       const n = Math.min(CH, total - pos);
       for (let c = 0; c < ch; c++) R.memWrite(scratch[c], chans[c].subarray(pos, pos + n));
@@ -86,6 +90,11 @@ self.addEventListener("message", async (e: MessageEvent<Req>) => {
         written += got;
       }
       pos += n;
+      sinceYield += n;
+      if (sinceYield >= sampleRate * 2) {
+        sinceYield = 0;
+        await new Promise((r) => setTimeout(r, 0)); // let the scheduler breathe
+      }
     }
     R.rubberband_delete(st);
     out.blob = wav(data.map((d) => d.subarray(0, written)), sampleRate, written);

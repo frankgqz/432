@@ -283,10 +283,15 @@
  (a fresh 16MB Float32Array per quantum = GC churn on the audio thread),
  plus an 8192-frame backlog valve. The bake worker now yields every ~2s
  of audio so its render can't pin a core against the sounding song.
-- Bake dot (Frank 2026-12-28): 8px dot left of the title - green =
- pre-rendered tempo playing (element at rate 1.0), grey = original file
- stretched live. It reads `engine.playingBaked`, so it flips on crossfade
- promotion too. Dot is a SIBLING of #title (title is set via textContent).
+- Bake dot (Frank 2026-12-28): 8px dot left of the title - green = pre-
+ rendered tempo at rate 1.0, AMBER = a bake is loaded but the knob moved
+ off its cell (the element stretches again), grey = original stretched
+ live. green re-checks the RATE on every tune via `engine.onTune` - the
+ first cut only checked at load, so knob moves left green lying ("it
+ doesn't check if it's actually green" : Frank). Dot is a SIBLING of
+ #title (title is set via textContent).
+- The checkbox is "bpm bake" and sits INSIDE the bpm knob pill (Frank
+ 2026-12-28: "'bpm bake' checkbox next to bpm").
 
 ## Conventions & gotchas
 - UI: row re-renders (saves, moves, the poller) carry focus + caret

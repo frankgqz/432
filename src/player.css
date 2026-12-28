@@ -88,6 +88,17 @@
   background: #e0a33e;
 }
 
+/* the pre-render queue line (Frank 2026-12-28: "some kind of indicator
+   that it's baking the next song") - dim, one line, gone when idle */
+#bakeq {
+  font-size: 0.62rem;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 0.9em;
+}
+
 #title {
   font-size: 1.05rem;
   font-weight: 600;

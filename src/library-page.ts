@@ -150,7 +150,9 @@ function pitchClass(k: string): string {
   return names[((n % 12) + 12) % 12];
 }
 function virtTags(t: Track): string[] {
-  const out: string[] = [t.status === "shipped" ? "~shipped" : "~unshipped"];
+  // "~unshipped" removed (Frank 2026-12-28: "remove unshipped tag") - only
+  // the positive status stays
+  const out: string[] = t.status === "shipped" ? ["~shipped"] : [];
   if (t.wanted) out.push("~playlist");
   const k = (t.key || "").trim();
   if (k && k !== "-") {
@@ -166,7 +168,7 @@ function allTags(t: Track): string[] { return t.tags.concat(virtTags(t)); }
 // [id, label]: status, then major/minor, the 12 semitones, then the bpm ranges
 const COMPUTED: Array<[string, string]> = [
   ["~playlist", "playlist"],
-  ["~shipped", "shipped"], ["~unshipped", "unshipped"],
+  ["~shipped", "shipped"],
   ["~major", "major"], ["~minor", "minor"],
   ...SEMIS,
   ["~under 50", "under 50"], ["~50-70", "50-70"], ["~70-100", "70-100"],

@@ -95,22 +95,55 @@ async function evict(): Promise<void> {
 // next one bakes when the crossfade stages it. a bake is only ever QUEUED
 // for audio the player already holds - baking never downloads anything
 // (Frank 2026-12-25: downloads are per-row opt-in).
-interface Job { name: string; source: Blob; ratio: number; key: string; }
+interface Job { name: string; source: Blob; ratio: number; key: string; urgent: boolean; }
 let baker: Worker | null = null;
 let rendering = false;
 const pending: Job[] = [];
+
+// what the playbar's "pre-rendering: ..." line shows (Frank 2026-12-28:
+// "some kind of indicator that it's baking the next song")
+export interface BakeStatus { rendering: string | null; queued: number; }
+const listeners: Array<(s: BakeStatus) => void> = [];
+let renderingName: string | null = null;
+export function onBake(cb: (s: BakeStatus) => void): void {
+  listeners.push(cb);
+  cb({ rendering: renderingName, queued: pending.length });
+}
+function emitBake(): void {
+  const s: BakeStatus = { rendering: renderingName, queued: pending.length };
+  for (const cb of listeners) { try { cb(s); } catch { /* one bad listener must not stall the queue */ } }
+}
+
+// a skip makes queued work for the songs he LEFT worthless - drop it
+// (Frank 2026-12-28: the skip storm queued 3 stale bakes AHEAD of the one
+// he needed, and they ate the whole song)
+export function pruneQueue(keep: Set<string>): void {
+  for (let i = pending.length - 1; i >= 0; i--) {
+    if (!keep.has(pending[i].name)) pending.splice(i, 1);
+  }
+  emitBake();
+}
 
 export function persistStore(): void {
   try { void navigator.storage?.persist?.().catch(() => {}); } catch { /* no api */ }
 }
 
-export function requestBake(name: string, source: Blob, ratio: number): void {
+// urgent = the song about to PLAY next: it jumps the queue, because it has
+// a deadline (the current song's end). everything else waits its turn.
+export function requestBake(name: string, source: Blob, ratio: number, urgent = false): void {
   if (Math.abs(ratio - 1) < 1e-9) return; // neutral: nothing to fix
   const key = `${name}|${ratio.toFixed(2)}|${source.size}|v${BAKE_VERSION}`;
   if (pending.some((j) => j.key === key)) return;
-  pending.push({ name, source, ratio, key });
-  // skip-storm bound: keep the NEWEST (the song he actually landed on)
-  while (pending.length > 3) pending.shift();
+  const job: Job = { name, source, ratio, key, urgent };
+  if (urgent) pending.unshift(job); // front of the line
+  else pending.push(job);
+  // skip-storm bound: shed the oldest NON-urgent first, newest wins
+  while (pending.length > 4) {
+    const i = pending.findIndex((j) => !j.urgent);
+    if (i < 0) break;
+    pending.splice(i, 1);
+  }
+  emitBake();
   void pump();
 }
 
@@ -119,6 +152,8 @@ async function pump(): Promise<void> {
   const job = pending.shift();
   if (!job) return;
   rendering = true;
+  renderingName = job.name;
+  emitBake();
   try {
     if (await getBake(job.name, job.ratio, job.source.size)) return; // raced
     const ac = new AudioContext({ sampleRate: 48000 });
@@ -131,7 +166,12 @@ async function pump(): Promise<void> {
   } catch (e) {
     // surface it: a silent worker failure looks exactly like "no bake landed"
     try { (window as unknown as Record<string, unknown>).__bakeErr = String((e as Error)?.message || e); } catch { /* worker ctx */ }
-  } finally { rendering = false; void pump(); }
+  } finally {
+    rendering = false;
+    renderingName = null;
+    emitBake();
+    void pump();
+  }
 }
 
 function render(chans: Float32Array[], sampleRate: number, ratio: number): Promise<Blob | null> {
@@ -149,6 +189,14 @@ function render(chans: Float32Array[], sampleRate: number, ratio: number): Promi
     };
     const onMsg = (e: MessageEvent) => {
       if (e.data.id !== id) return;
+      if (e.data.blob === undefined && e.data.progress !== undefined) {
+        // a heartbeat: slow phones render a full song for minutes. the old
+        // 120s cap killed them SILENTLY (Frank 2026-12-28: "the next song
+        // wasn't baked yet") - now only silence kills.
+        window.clearTimeout(dead);
+        dead = window.setTimeout(() => done(null), 120000);
+        return;
+      }
       done((e.data.blob as Blob | null) ?? null);
     };
     const onErr = (e: ErrorEvent) => {
@@ -157,7 +205,7 @@ function render(chans: Float32Array[], sampleRate: number, ratio: number): Promi
       done(null);
     };
     // and neither must a wasm boot that never answers
-    const dead = window.setTimeout(() => { done(null); }, 120000);
+    let dead = window.setTimeout(() => { done(null); }, 120000);
     w.addEventListener("message", onMsg);
     w.addEventListener("error", onErr);
     w.postMessage({ id, chans, sampleRate, ratio }, chans.map((c) => c.buffer as ArrayBuffer));

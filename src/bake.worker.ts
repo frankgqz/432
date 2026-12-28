@@ -93,6 +93,10 @@ self.addEventListener("message", async (e: MessageEvent<Req>) => {
       sinceYield += n;
       if (sinceYield >= sampleRate * 2) {
         sinceYield = 0;
+        // heartbeat: a slow phone renders for minutes - the main thread's
+        // watchdog stays asleep as long as this ticks (2026-12-28: the old
+        // fixed 120s cap silently killed every slow render)
+        (self as unknown as Worker).postMessage({ id, progress: pos / total });
         await new Promise((r) => setTimeout(r, 0)); // let the scheduler breathe
       }
     }

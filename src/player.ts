@@ -6,7 +6,7 @@ import { Engine } from "./audio";
 import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap5 } from "./mix";
 import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
-import { getBake, requestBake, persistStore } from "./bake";
+import { getBake, requestBake, persistStore, pruneQueue, onBake } from "./bake";
 
 export interface Loaded {
   blob: Blob;
@@ -96,8 +96,21 @@ async function start(i: number): Promise<void> {
   // background work; they land a few seconds in and heal the badges.
   void stamp(got, it);
   if (bakeOn) {
-    if (!bake) ensureBake(it.name, got.blob, ratio);
-    bakeAhead();
+    // only THIS song and the one queued after it still matter - work for
+    // songs he skipped past is worthless and used to sit ahead of the one
+    // he needed (Frank 2026-12-28: "played the whole baked song and the
+    // next song wasn't baked yet")
+    pruneQueue(new Set([it.name, items[(index + 1) % items.length]?.name ?? ""]));
+    // Frank's settle trigger ("a song has to be playing for like a certain
+    // time for the next song to start baking? would that be the trigger?" -
+    // yes): no bake work until playback has settled. a skip hunt queues
+    // NOTHING; a skipped song gets baked another day, when it is next up.
+    window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      if (items[index] !== it) return; // he moved on
+      bakeAhead(true); // the deadline job first: due at this song's end
+      if (!bake) ensureBake(it.name, got.blob, ratio); // own re-play, no deadline
+    }, SETTLE_MS);
   }
 }
 
@@ -116,22 +129,29 @@ function wantRatio(bpm: number | null | undefined): number {
   return mixIdx ? mixRatio(bpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]) : snap5(engine.tempo);
 }
 
-function ensureBake(name: string, blob: Blob, ratio: number): void {
+function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): void {
   if (Math.abs(ratio - 1) < 1e-9) return;
-  void getBake(name, ratio, blob.size).then((b) => { if (!b) requestBake(name, blob, ratio); });
+  void getBake(name, ratio, blob.size).then((b) => { if (!b) requestBake(name, blob, ratio, urgent); });
 }
 
 // the next song bakes NOW if it is already on this device. never fetches:
 // a bake must not turn into an unrequested download (Frank 2026-12-25).
-function bakeAhead(): void {
+// urgent = its deadline is the current song's end, so it jumps the queue.
+function bakeAhead(urgent = false): void {
   const nxt = items[(index + 1) % items.length];
   if (!nxt || !nxt.cached?.()) return;
   void nxt.load().then((got) => {
     void getBake(nxt.name, wantRatio(got.bpm), got.blob.size).then((b) => {
-      if (!b) requestBake(nxt.name, got.blob, wantRatio(got.bpm));
+      if (!b) requestBake(nxt.name, got.blob, wantRatio(got.bpm), urgent);
     });
   }).catch(() => { /* no bake, no harm */ });
 }
+
+// Frank's settle trigger (2026-12-28): bake work only starts once the
+// current song has been settled in for this long. a skip hunt queues
+// nothing at all.
+const SETTLE_MS = 20000;
+let settleTimer = 0;
 
 // a mid-song tempo nudge stretches the residue live; the SETTLED ratio gets
 // a bake so the next play is pristine (Frank: linger = re-bake)
@@ -479,6 +499,13 @@ export function initPlayer(): void {
   try { bakeChk.checked = localStorage.getItem("432.bake") === "on"; } catch { /* private mode */ }
   bakeOn = bakeChk.checked;
   engine.onTune = paintDot; // the dot re-checks on every knob move
+  // the pre-render queue line (Frank 2026-12-28: "some kind of indicator
+  // that it's baking the next song") - reads the queue, dies when idle
+  onBake((s) => {
+    const el = $("bakeq");
+    el.textContent = s.rendering ? `pre-rendering: ${s.rendering}` : s.queued ? `pre-rendering: ${s.queued} queued` : "";
+    el.title = s.rendering ? "rendering the next song's tempo variant on this device" : "";
+  });
   if (bakeOn) persistStore();
   bakeChk.onchange = () => {
     bakeOn = bakeChk.checked;

@@ -25,6 +25,7 @@
         <button id="t432" class="hero" aria-pressed="true">432</button>
         <div id="now">
           <div id="titlerow"><span id="bakedot" title="bake"></span><div id="title">nothing playing</div></div>
+          <div id="bakeq"></div>
           <div id="barpad"><div id="bar"><div id="fill"></div></div></div>
           <div id="times"><span id="elapsed">0:00</span><span id="left">−0:00</span></div>
         </div>
@@ -45,8 +46,8 @@
             <button id="bpmDown" class="step">−</button>
             <div class="readout"><span class="micro">BPM</span><span id="bpmVal">100%</span></div>
             <button id="bpmUp" class="step">+</button>
-            <label class="step bake" title="bpm bake: pre-render shifted songs in the background, so playback needs no stretching">
-              <input type="checkbox" id="bakeChk"> bpm bake
+            <label class="step bake" title="pre-render: render shifted songs in the background while you listen, so playback needs no stretching">
+              <input type="checkbox" id="bakeChk"> pre-render
             </label>
           </div>
         </div>

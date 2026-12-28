@@ -53,6 +53,18 @@ async function renderCurrent(buf: AudioBuffer, tempo: number, semis: number): Pr
   return processOffline({ input: buf, processorUrl, pitchSemitones: semis, playbackRate: tempo });
 }
 
+// ---------- engine A: proper offline render (same engine, quality knobs to 11) ----------
+// lanczos (windowed-sinc) interpolation + 3x overlap + exhaustive seam search —
+// the defaults (quickSeek) exist only to save real-time CPU
+async function renderProper(buf: AudioBuffer, tempo: number, semis: number): Promise<AudioBuffer> {
+  return processOffline({
+    input: buf, processorUrl,
+    pitchSemitones: semis, playbackRate: tempo,
+    interpolationStrategy: "lanczos",
+    stretchParameters: { overlapMs: 24, quickSeek: false },
+  });
+}
+
 // ---------- engine C: native SoundTouch (wasm) ----------
 async function renderNative(buf: AudioBuffer, tempo: number, semis: number): Promise<AudioBuffer> {
   const glueUrl = "/st/soundtouch-wasm.js";
@@ -157,20 +169,21 @@ function say(msg: string, err = false) {
 }
 (window as any).__lab = { rendered };
 const eng: Record<string, (b: AudioBuffer, t: number, s: number) => Promise<AudioBuffer>> = {
-  a: renderCurrent, b: renderRubber, c: renderNative,
+  a: renderCurrent, b: renderRubber, c: renderNative, p: renderProper,
 };
-const engName: Record<string, string> = { a: "Current", b: "Rubber Band", c: "Native ST" };
+const engName: Record<string, string> = { a: "Current", b: "Rubber Band", c: "Native ST", p: "Proper (A)" };
+const KEYS = ["a", "b", "c", "p"];
 
 $("render").addEventListener("click", async () => {
   try {
     const buf = excerpt();
     const tempo = +(($("tempo") as HTMLInputElement).value);
     const semis = +(($("key") as HTMLInputElement).value);
-    for (const k of ["a", "b", "c"] as const) {
+    for (const k of KEYS) {
       say(`rendering ${engName[k]}…`);
       rendered[k] = await eng[k](buf, tempo, semis);
     }
-    say("all three ready — tap an engine, then Play");
+    say("all four ready — tap an engine, then Play");
   } catch (e) { say(String(e), true); }
 });
 
@@ -184,14 +197,14 @@ function play(key: string) {
   src.start();
   playing = key;
   say(`playing ${engName[key]}`);
-  for (const k of ["a", "b", "c"]) $("eng" + k.toUpperCase()).classList.toggle("on", k === key);
+  for (const k of KEYS) $("eng" + k.toUpperCase()).classList.toggle("on", k === key);
 }
 function stop() {
   if (src) { try { src.stop(); } catch {} src = null; }
 }
 $("play").addEventListener("click", () => play(playing || "a"));
 $("stop").addEventListener("click", () => { stop(); say("stopped"); });
-for (const k of ["a", "b", "c"]) {
+for (const k of KEYS) {
   $("eng" + k.toUpperCase()).addEventListener("click", () => play(k));
 }
 ($("key") as HTMLInputElement).oninput = (e) => ($("keyVal").textContent = (e.target as HTMLInputElement).value);

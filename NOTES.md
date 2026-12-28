@@ -345,6 +345,24 @@
  arrived first and the queue took it. bakeAhead now RETURNS its promise
  and the current song's replay bake is requested only AFTER it lands.
  verified by the pip's render names: next song first, current second.
+- Next-song "catches up / plays really quick" (Frank 2026-12-28: "when
+ going to next song it catches up and the music plays really quick for a
+ few seconds, buffer catchup"): the worklet's ring + rubber band engine
+ are built ONCE and were never reset at track load - the previous song's
+ un-drained frames + engine latency rode into the next song, the new
+ audio piled on top, overflowed, and the drop-oldest catch-up advanced
+ the song faster than real time. fix: load() posts {reset:true} -> zero
+ the ring + rb_reset(). verified by the ring probe: dropped stays 0
+ across a handoff. probe = window.__ring() (ringStats) - NOTE it needs
+ port.start() or incoming worklet messages never dispatch.
+- Worklet LOADING bug (found while verifying the above): `import x from
+ "./rb-processor.js?url"` (BOTH audio.ts and lab.ts) made vite emit a
+ 748b MODULEPRELOAD POLYFILL under the worklet's asset name - addModule
+ got a non-worklet, `AudioWorkletNode("rb-pitch")` threw. phones played
+ off stale cached bundles. fix: serve rb-processor.js VERBATIM from
+ /st/rb-processor.js (like rubberband.wasm), no bundler in the path.
+ the real worklet now lives at public/st/rb-processor.js. the OLD
+ src/rb-processor.js is a dead duplicate - delete pending Frank's ok.
 - ~unshipped chip removed (Frank 2026-12-28: "remove unshipped tag") -
  only ~shipped remains in the computed chips.
 

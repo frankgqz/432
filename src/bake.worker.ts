@@ -69,12 +69,21 @@ self.addEventListener("message", async (e: MessageEvent<Req>) => {
     const data: Float32Array[] = Array.from({ length: ch }, () => new Float32Array(outFrames));
     let written = 0;
     let pos = 0;
-    // yield every ~2s of audio: a full-song render otherwise pins a core for
-    // minutes and starves the sounding song's audio thread (Frank 2026-12-28:
-    // "the tempo shifts to fast and slow... phone cpu is being taxed")
+    // AUDIO FIRST (Frank 2026-12-28: "slightly slower bake for audio always
+    // winning"). the bake has no deadline; the sounding song's worklet must
+    // hit 128 frames / 2.7ms, always. a phone render crunches ~40ms slices
+    // back to back and starves that thread = the crackle he hears while it
+    // pre-renders ("it's happening less when it's not trying to prerender").
+    // so: any slice that took real CPU idles ~half that again before the next
+    // one (~65% CPU ceiling: 1/(1+0.54)). a fast machine's slices are ~0.1ms
+    // - under the 2ms floor, so it NEVER sleeps: zero cost on desktop.
+    const SLICE = 2048; // 42ms of audio per crunch window, was 4096
+    const HOG_MS = 2; // below this a slice can't starve audio - no sleep
+    const IDLE_OF_WORK = 0.54;
     let sinceYield = 0;
     while (pos < total) {
-      const n = Math.min(CH, total - pos);
+      const n = Math.min(SLICE, total - pos);
+      const t0 = Date.now();
       for (let c = 0; c < ch; c++) R.memWrite(scratch[c], chans[c].subarray(pos, pos + n));
       R.rubberband_process(st, chanPtr, n, pos + n >= total ? 1 : 0);
       for (;;) {
@@ -90,6 +99,10 @@ self.addEventListener("message", async (e: MessageEvent<Req>) => {
         written += got;
       }
       pos += n;
+      const dt = Date.now() - t0;
+      if (dt > HOG_MS) {
+        await new Promise((r) => setTimeout(r, Math.max(1, Math.round(dt * IDLE_OF_WORK))));
+      }
       sinceYield += n;
       if (sinceYield >= sampleRate / 2) {
         sinceYield = 0;

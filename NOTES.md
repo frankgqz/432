@@ -322,6 +322,21 @@
  frames per quantum; (3) 16k ring overflowed under bursty input -> 64k
  (1.36s headroom). also the bake worker yields every 0.5s of audio (was
  2s) so its render slices are gentler on a taxed phone.
+ - Bake throttle / audio-always-wins (Frank 2026-12-28: "slightly slower bake
+ for audio always winning"): the render is background work with NO deadline;
+ the sounding song's worklet must hit 128 frames / 2.7ms, always. So every
+ render slice that took real CPU idles 0.54x that again before the next
+ (~65% CPU ceiling: 1/(1+0.54)); slice 4096 -> 2048 (42ms crunch window);
+ a 2ms floor skips the sleep on tiny slices. COST MEASURED (desktop, full
+ 210.6s song at ratio 0.85): 51s wall, output 247.8s = exactly 210.6/0.85,
+ 47.5MB WAV, clean. NOTE - corrects an earlier overclaim: desktop is NOT
+ zero-cost here (EngineFiner slices exceed the 2ms floor, so the throttle
+ engages too - ~1.5x slower than unthrottled). The zero-cost case is only
+ trivial slices. Bake still finishes well inside a song, so it never delays
+ the next-song deadline. Phone: the crackle-while-prerendering Frank heard
+ ("it's happening less when it's not trying to prerender") was CPU
+ starvation of the audio thread - this throttle is the fix; ear-confirm
+ pending.
 - Interruption distortion (Frank 2026-12-28: "when I got some sound alert
  to pick up someone... the sound in the playback was all distorted"): the
  keepalive watchdog resumed playback the instant the OS paused it for the

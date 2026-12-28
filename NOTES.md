@@ -30,6 +30,15 @@
 ## Engine notes (the load-bearing facts)
 - `SoundTouchNode.register(ctx, processorUrl)` BEFORE
  `new SoundTouchNode({context})`.
+- AudioContext is PINNED to 48kHz (Frank 2026-12-27 hygiene pass): the shelf
+ masters are 48k (probed) and the pin kills the decode resample a device
+ default would insert. `analyzeBlob` decodes at 48k too — votes measure the
+ same samples on every device.
+- Combined key+tempo stress budget (same pass): `|keySemis|/12 +
+ |tempo-1|/0.5 <= 1.5` — either axis alone has FULL range; only both pegged
+ together get reined in (key ±12 caps tempo to 0.75..1.25; tempo 1.5 caps
+ key to ±6). The mix matcher rides through `setTempo` and keeps exact
+ ratios.
 - `node.pitch` = multiplier; the 432 toggle = 2^(-31.766/1200) = 432/440.
  ±key = semitones on top (total cents = keySemis*100 + (is432 ? -31.766
  : 0)).

@@ -110,8 +110,9 @@ def run(args, timeout=900):
 # ---------- temporal renders (Frank 2026-12-29) ----------
 # one opus 256 file per 10% cell in SHELF/renders/ - the shelf holds the
 # shifted audio so the phone never stretches. mirrors src/mix.ts exactly:
-# RENDER_GRID and renderName() must agree on names and cells forever.
-RENDER_GRID = [0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.3, 1.4, 1.5]
+# the 0.8..1.2 window at 10% steps ("range min max should be 0.8 and 1.2"),
+# 1.00 excluded. one grid for matcher, knob and pre-renders.
+RENDER_GRID = [0.8, 0.9, 1.1, 1.2]
 
 
 def render_stem(master):
@@ -132,7 +133,11 @@ def clear_renders(master):
             pass
 
 
-def render_grid(master, progress):
+# one cell at a time, and the COUNT IS THE FILE TRUTH (Frank 2026-12-29:
+# "the check should just be if the file exists not if the checkbox status")
+# - stamp after every cell, so the row's render count tracks what actually
+# landed even if the job dies mid-grid. the pill reads this live.
+def render_grid(master, progress, stamp=None):
     # tempo=N plays at N× speed with pitch intact - same contract as the
     # client's RubberBand bake (verified: tempo=2 halves the duration)
     rdir = os.path.join(SHELF, "renders")
@@ -152,6 +157,8 @@ def render_grid(master, progress):
                       "-ar", "48000", "-c:a", "libopus", "-b:a", "256k", out], 1800)
         if rr.returncode == 0:
             made += 1
+            if stamp:
+                stamp(made)
         else:
             print("render %.2f failed: %s" % (r, (rr.stderr or "")[-160:]), flush=True)
     return made
@@ -340,8 +347,12 @@ def main(payload):
     # temporal renders (Frank 2026-12-29: the add-time checkbox) - the 10%
     # grid lands on the shelf as opus 256 and the cell count rides the row,
     # so the pill can say "rendered". origin-only rows skip this entirely.
+    # the count is stamped after EVERY cell (file truth, not checkbox state)
     if t.get("temporal"):
-        t["renders"] = render_grid(master, progress)
+        def stamp(n):
+            t["renders"] = n
+            report()
+        t["renders"] = render_grid(master, progress, stamp)
         t["progress"] = ""
         report()
         print("rendered: %d cells" % t["renders"], flush=True)

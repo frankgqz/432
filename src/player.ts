@@ -3,7 +3,7 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
-import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap10, RENDER_GRID } from "./mix";
+import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap10, RENDER_GRID, RATIO_MIN, RATIO_MAX } from "./mix";
 import { getBake, putBake, requestBake, persistStore, pruneQueue, onBake, purgeOldBakes } from "./bake";
 import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
@@ -160,7 +160,11 @@ async function resolveRender(it: PlayItem, got: Loaded, ratio: number): Promise<
   if (Math.abs(ratio - 1) < 1e-9) return null;
   const local = await getBake(it.name, ratio, got.blob.size);
   if (local) return local;
-  if ((it.renders ?? 0) > 0 && it.fetchRender) {
+  // THE CHECK IS THE FILE (Frank 2026-12-29: "the check should just be if
+  // the file exists not if the checkbox status") - probe the shelf itself,
+  // never the row's flags: "sometimes the file is rendering[,] checkbox
+  // on[,] but no file". a 404 is a real answer -> software fallback below.
+  if (it.fetchRender) {
     try {
       const remote = await it.fetchRender(ratio);
       if (remote) {
@@ -189,20 +193,24 @@ function wantRatio(bpm: number | null | undefined): number {
 
 function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): void {
   if (Math.abs(ratio - 1) < 1e-9) return;
-  // the software fallback (Frank 2026-12-29: "if bpm changed and no temporal
-  // render on disk, render bpm changed with software") - only when nothing
-  // covers the cell already: local bake or the shelf's render
+  // THE CHECK IS THE FILE (Frank 2026-12-29: "the check should just be if
+  // the file exists not if the checkbox status. coz sometimes the file is
+  // rendering checkbox on? but no file?"): local bake first, then the
+  // shelf's cell, then software - a cell no file covers gets rendered no
+  // matter what any checkbox says. the pre-render checkbox now guards only
+  // the speculative NEXT-song bake-ahead (see bakeAhead).
   void getBake(name, ratio, blob.size).then((b) => {
     if (b) return;
     const it = items.find((x) => x.name === name);
-    if ((it?.renders ?? 0) > 0 && it?.fetchRender) {
+    const soft = (): void => requestBake(name, blob, ratio, urgent);
+    if (it?.fetchRender) {
       void it.fetchRender(ratio).then((remote) => {
         if (remote) void putBake(name, ratio, blob.size, remote);
-        else if (bakeOn) requestBake(name, blob, ratio, urgent);
-      }).catch(() => { if (bakeOn) requestBake(name, blob, ratio, urgent); });
+        else soft();
+      }).catch(soft);
       return;
     }
-    if (bakeOn) requestBake(name, blob, ratio, urgent);
+    soft();
   });
 }
 
@@ -213,7 +221,9 @@ function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): vo
 // ("20 or 30 seconds in, the pre-render isn't triggered"), and the restore
 // path read bakeOn before initPlayer set it. Both now route through here.
 function armBakeSchedule(it: PlayItem, got: Loaded, ratio: number): void {
-  if (!bakeOn) return;
+  // the current cell's fallback runs regardless of any checkbox (Frank
+  // 2026-12-29: the check is the file, not the checkbox status) - only the
+  // speculative NEXT-song look-ahead is opt-in (see bakeAhead).
   // only THIS song and the one queued after it still matter - work for
   // songs he skipped past is worthless and used to sit ahead of the one
   // he needed (Frank 2026-12-28: "played the whole baked song and the
@@ -241,7 +251,7 @@ function armBakeSchedule(it: PlayItem, got: Loaded, ratio: number): void {
     // DEADLINE job first, and only ask for the current song's own replay
     // bake AFTER it has landed.
     bakeAhead(true).then(() => {
-      if (bakeOn && stillCurrent()) ensureBake(name, got.blob, ratio);
+      if (stillCurrent()) ensureBake(name, got.blob, ratio);
     });
   }, SETTLE_MS);
 }
@@ -250,8 +260,11 @@ function armBakeSchedule(it: PlayItem, got: Loaded, ratio: number): void {
 // a bake must not turn into an unrequested download (Frank 2026-12-25).
 // urgent = its deadline is the current song's end, so it jumps the queue.
 // returns when the request has LANDED (or been skipped) so callers can
-// sequence behind it.
+// sequence behind it. THIS is the speculative work the pre-render checkbox
+// guards (Frank 2026-12-29: the play path's own fallback is file-checked,
+// not checkbox-checked).
 function bakeAhead(urgent = false): Promise<void> {
+  if (!bakeOn) return Promise.resolve();
   const nxt = items[(index + 1) % items.length];
   if (!nxt || !nxt.cached?.()) return Promise.resolve();
   // the shelf covers this song's cells - no software work to do (the play
@@ -279,7 +292,7 @@ function scheduleCurrentBake(): void {
   bakeTimer = window.setTimeout(() => {
     const it = items[index];
     const g = curGot;
-    if (!bakeOn || !it || !g) return;
+    if (!it || !g) return;
     // a tempo nudge moves the NEXT song's target cell too - re-queue it
     // (deadline) FIRST, then the current song's own settled replay. same
     // next-first order as the settle timer; both used to race and the
@@ -288,7 +301,7 @@ function scheduleCurrentBake(): void {
     const ratio = snap10(engine.tempo);
     bakeAhead(true).then(() => {
       // by NAME (the object identity dies if refreshQueue rebuilds items)
-      if (bakeOn && items[index]?.name === it.name) ensureBake(it.name, g.blob, ratio);
+      if (items[index]?.name === it.name) ensureBake(it.name, g.blob, ratio);
     });
   }, 15000);
 }
@@ -316,8 +329,9 @@ engine.onTail = (wall) => {
       if (armedIdx !== want) return; // the await above may have been skipped past
       engine.armNext(got.blob, bake, bake ? ratio : 1);
       // this IS the next song and it plays in seconds - urgent, so it never
-      // sits behind the current song's opportunistic bake
-      if (bakeOn && !bake) ensureBake(items[want].name, got.blob, ratio, true);
+      // sits behind the current song's opportunistic bake. play path =
+      // file-checked, never checkbox-checked (Frank 2026-12-29)
+      if (!bake) ensureBake(items[want].name, got.blob, ratio, true);
     }).catch(() => { armedIdx = -1; });
   }
 };
@@ -614,8 +628,8 @@ export function initPlayer(): void {
   };
   $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); paintKey(); };
   $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); paintKey(); };
-  $("bpmUp").onclick = () => { engine.setTempo(Math.round(engine.tempo * 10) / 10 + 0.1); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
-  $("bpmDown").onclick = () => { engine.setTempo(Math.round(engine.tempo * 10) / 10 - 0.1); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
+  $("bpmUp").onclick = () => { engine.setTempo(Math.min(RATIO_MAX, Math.round(engine.tempo * 10) / 10 + 0.1)); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
+  $("bpmDown").onclick = () => { engine.setTempo(Math.max(RATIO_MIN, Math.round(engine.tempo * 10) / 10 - 0.1)); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
   $("mixBtn").onclick = () => {
     mixIdx = (mixIdx + 1) % (MIX_TARGETS.length + 1);
     localStorage.setItem("mix432", String(mixIdx));
@@ -679,7 +693,7 @@ export function initPlayer(): void {
   // the tempo knob survives a reload too (Frank 2026-12-28: it was the one
   // control silently resetting to 100% - the car filter should stick)
   const savedTempo = Number(localStorage.getItem("432.tempo") || "0");
-  if (savedTempo >= 0.5 && savedTempo <= 1.5) engine.setTempo(savedTempo);
+  if (savedTempo >= RATIO_MIN && savedTempo <= RATIO_MAX) engine.setTempo(savedTempo);
   $("bpmVal").textContent = fmtBpm();
   // the tone: neutral / bass-heavy / treble-heavy (Frank 2026-12-22)
   const eqModes = ["flat", "bass", "treble"] as const;

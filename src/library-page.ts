@@ -231,6 +231,13 @@ function renderChips(): void {
 const voteBusy = new Map<string, "busy" | "done" | "fail">();
 
 function badgeFor(t: Track): string {
+  // the render phase is its own pill word (Frank 2026-12-29: "shipped (for
+  // original), rendered, rendering, partial") - the row IS on the shelf
+  // while the lane produces the bpm cells, and the count it leaves behind
+  // is the file truth (stamped per cell)
+  if (t.status === "shipped" && /^rendering\b/.test(t.progress || "")) {
+    return `<button class="badge shipped busy" title="${esc(t.progress || "")} - each cell lands on the shelf as it finishes">rendering</button>`;
+  }
   // live progress straight from the lane (Frank 2026-12-21: "see the progress")
   if (t.progress) {
     // "downloading NN%" draws the fill bar too (Frank 2026-12-25)
@@ -247,10 +254,17 @@ function badgeFor(t: Track): string {
     if (b === "fail") {
       return `<button class="badge shipped oops" title="could not measure - tap re-analyze to try again">failed</button>`;
     }
-    return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="in ubuntu - downloaded, converted, verified on the server">${
-      // Frank 2026-12-29: the pill says WHICH audio the shelf holds - just
-      // the origin, or every 10% bpm render too
-      (t.renders ?? 0) >= RENDER_GRID.length ? "rendered" : (t.renders ?? 0) > 0 ? `renders ${t.renders}` : "origin"
+    return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="${
+      (t.renders ?? 0) >= RENDER_GRID.length
+        ? "in ubuntu - the original and every bpm render on the shelf"
+        : (t.renders ?? 0) > 0
+          ? `in ubuntu - the original plus ${t.renders} of ${RENDER_GRID.length} bpm renders`
+          : "in ubuntu - the original file only"
+    }">${
+      // Frank's pill words (2026-12-29): shipped = only the original,
+      // rendered = all bpm renders, partial = some. "rendering" is handled
+      // above while the lane is on it.
+      (t.renders ?? 0) >= RENDER_GRID.length ? "rendered" : (t.renders ?? 0) > 0 ? "partial" : "shipped"
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
@@ -438,7 +452,9 @@ function toPlayItem(t: Track): PlayItem {
     name: fname,
     title: t.name,
     cached: () => cacheBy.has(fname),
-    // shelf temporal renders: only fetch when the row says they exist
+    // the shelf's temporal renders: the count is display metadata (pill,
+    // dot) - the play path probes the file itself (Frank 2026-12-29: "the
+    // check should just be if the file exists not if the checkbox status")
     renders: t.renders ?? 0,
     fetchRender: async (ratio: number): Promise<Blob | null> => {
       const tok = localStorage.getItem(TK) || "";

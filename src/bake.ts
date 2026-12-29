@@ -6,7 +6,7 @@
 // key = (song name, ratio cell, source bytes) - the bytes guard means a
 // redownloaded file can never be played through a stale bake.
 //
-// cleanup: (1) LRU valve at 5GB - oldest last-used evicted on insert,
+// cleanup: (1) LRU valve at 3GB - oldest last-used evicted on insert,
 // (2) undownload/redownload cascades the song's bakes (removeBakesFor),
 // (3) checkbox off = nothing new, leftovers age out, (4) engine version in
 // the key - a new bake engine simply never matches old entries.
@@ -16,7 +16,7 @@ import { openDb } from "./library";
 // are gone - the old renders can never match the new 10% keys, so the whole
 // store is cleared once and starts over.
 export const BAKE_VERSION = 2;
-export const BAKE_LIMIT = 5 * 1024 * 1024 * 1024; // Frank: "5gb I think"
+export const BAKE_LIMIT = 3 * 1024 * 1024 * 1024; // Frank 2026-12-29: "3gb"
 
 export interface Bake {
   id: string;          // name|ratio|srcBytes
@@ -86,7 +86,7 @@ export async function putBake(name: string, ratio: number, srcBytes: number, blo
   await evict();
 }
 
-// the 5GB valve: least-recently-used first, until we fit again. runs after
+// the 3GB valve: least-recently-used first, until we fit again. runs after
 // each insert (background work - a bake landing must not stall playback).
 async function evict(): Promise<void> {
   try {

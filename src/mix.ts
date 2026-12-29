@@ -7,10 +7,25 @@ export const MIX_TARGETS = [115, 128, 138];
 // the bound ladder: each rung admits one more cell tier - 10% = ±10,
 // 20% = ±10/±20 (the 5% rung died with the 5% cells: it would admit only
 // 1.00 and silently mean "never shift")
-// 10% CELLS (Frank 2026-12-29: "bpm 10%" / "delete the 5% 15%") - the 5%
-// and 15% half-steps are gone: every ratio lands on a multiple of 0.10 and
-// the same grid serves the matcher, the knob and the server's renders.
 export const MIX_BOUNDS = [Infinity, 0.1, 0.2];
+
+// the ratio window (Frank 2026-12-29: "range min max should be 0.8 and 1.2
+// for now - this stuff I'll probably adjust later") - ONE pair of knobs for
+// the whole system: matcher cells, the manual knob and the server's renders
+// all live inside it. adjusting later = editing these two numbers.
+export const RATIO_MIN = 0.8;
+export const RATIO_MAX = 1.2;
+
+// the render grid: every 10% cell in the window, 1.00 excluded (the source
+// plays untouched there). the half-steps (0.95, 1.05) died with the 5%
+// design. derived from the window so the two never drift apart;
+// server/job.py mirrors this exactly - one grid for matcher, knob and
+// pre-renders.
+export const RENDER_GRID: number[] = [];
+for (let k = Math.round(RATIO_MIN * 10); k <= Math.round(RATIO_MAX * 10); k++) {
+  const cell = k / 10;
+  if (Math.abs(cell - 1) > 1e-9) RENDER_GRID.push(cell);
+}
 
 // the fold: trust the number inside 80-175, double/halve outside it
 // (Frank: "if it's 70 it's treated as 140 as it's below the 90")
@@ -25,13 +40,6 @@ export function foldBpm(bpm: number): number {
 // the play ratio for one song: target over its folded bpm, clamped into the
 // rubber band (the band is the max stretch - beyond it the song plays nearer
 // its own speed). 1 = leave alone
-//
-// the render grid (Frank 2026-12-29): "delete the 5% 15%" = the 5% and 15%
-// cell tiers are gone - pure 10% multiples across the full 0.50..1.50 range
-// ("bpm 10%", range stays full per the earlier pick). 1.00 excluded (the
-// source plays untouched there). server/job.py mirrors this list exactly -
-// one grid for matcher, knob and pre-renders.
-export const RENDER_GRID = [0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.3, 1.4, 1.5];
 
 // the shelf render name: <stem>__<pct>.opus - mirrored by server/job.py
 export function renderName(name: string, ratio: number): string {
@@ -50,8 +58,8 @@ export function mixRatio(bpm: number | null | undefined, target: number, bound: 
   const f = foldBpm(bpm);
   if (!f) return 1;
   const r = target / f;
-  const lo = Math.max(0.5, 1 - bound);
-  const hi = Math.min(2, 1 + bound);
+  const lo = Math.max(RATIO_MIN, 1 - bound);
+  const hi = Math.min(RATIO_MAX, 1 + bound);
   let best = 1, bestd = Math.abs(r - 1);
   for (let k = Math.ceil(lo * 10 - 1e-9); k <= Math.floor(hi * 10 + 1e-9); k++) {
     const cell = k / 10;

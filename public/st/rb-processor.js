@@ -186,8 +186,11 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     const chs = Math.min(2, out.length);
     // jank probe: the platform must call us every 2.67ms. a longer gap = the
     // audio thread missed its deadline (the glitch happens AROUND us: the
-    // ring stays clean while the speaker crackles - Frank 2026-12-28)
-    const now = performance.now();
+    // ring stays clean while the speaker crackles - Frank 2026-12-28).
+    // Date.now(), NEVER performance.now(): AudioWorkletGlobalScope is not a
+    // WorkerGlobalScope and need not carry performance at all - a throw on
+    // this line mutes the node silently (cost one evening to learn)
+    const now = Date.now();
     const late = this.lastT ? Math.round(now - this.lastT) : 0;
     this.lastT = now;
 

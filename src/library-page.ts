@@ -439,7 +439,7 @@ function toPlayItem(t: Track): PlayItem {
     title: t.name,
     cached: () => cacheBy.has(fname),
     // shelf temporal renders: only fetch when the row says they exist
-    hasRenders: (t.renders ?? 0) > 0,
+    renders: t.renders ?? 0,
     fetchRender: async (ratio: number): Promise<Blob | null> => {
       const tok = localStorage.getItem(TK) || "";
       const r = await fetch("/render/" + encodeURIComponent(renderName(fname, ratio)), { headers: authH(tok) });

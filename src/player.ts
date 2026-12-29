@@ -3,7 +3,7 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
-import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap10 } from "./mix";
+import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap10, RENDER_GRID } from "./mix";
 import { getBake, putBake, requestBake, persistStore, pruneQueue, onBake, purgeOldBakes } from "./bake";
 import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
@@ -30,9 +30,9 @@ export interface PlayItem {
   title: string;  // what the block shows
   load: () => Promise<Loaded>;
   cached?: () => boolean; // already on THIS device (bake-ahead never fetches)
-  // temporal renders (Frank 2026-12-29): the shelf holds the 10% cells for
-  // this song - fetch one instead of baking it on-device
-  hasRenders?: boolean;
+  // temporal renders (Frank 2026-12-29): how many of the 10% cells the shelf
+  // holds for this song - fetch them instead of baking on-device
+  renders?: number;
   fetchRender?: (ratio: number) => Promise<Blob | null>;
 }
 
@@ -113,8 +113,8 @@ function paintNextDot(): void {
   // fetching on a hint is forbidden (Frank 2026-12-25) - it would stretch
   if (!nxt) return put("wait", "next song: not pre-rendered");
   // shelf renders make any cell clean on arrival (the play path fetches the
-  // cell) - the dot only reads the row's flag, it never fetches
-  if (nxt.hasRenders) return put("ready", "next song: all bpm renders ready (plays clean)");
+  // cell) - the dot only reads the row's count, it never fetches
+  if ((nxt.renders ?? 0) >= RENDER_GRID.length) return put("ready", "next song: all bpm renders ready (plays clean)");
   if (!nxt.cached?.()) return put("wait", "next song: not pre-rendered");
   void nxt.load().then((got) => {
     const ratio = wantRatio(got.bpm);
@@ -160,7 +160,7 @@ async function resolveRender(it: PlayItem, got: Loaded, ratio: number): Promise<
   if (Math.abs(ratio - 1) < 1e-9) return null;
   const local = await getBake(it.name, ratio, got.blob.size);
   if (local) return local;
-  if (it.hasRenders && it.fetchRender) {
+  if ((it.renders ?? 0) > 0 && it.fetchRender) {
     try {
       const remote = await it.fetchRender(ratio);
       if (remote) {
@@ -195,7 +195,7 @@ function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): vo
   void getBake(name, ratio, blob.size).then((b) => {
     if (b) return;
     const it = items.find((x) => x.name === name);
-    if (it?.hasRenders && it.fetchRender) {
+    if ((it?.renders ?? 0) > 0 && it?.fetchRender) {
       void it.fetchRender(ratio).then((remote) => {
         if (remote) void putBake(name, ratio, blob.size, remote);
         else if (bakeOn) requestBake(name, blob, ratio, urgent);
@@ -256,7 +256,7 @@ function bakeAhead(urgent = false): Promise<void> {
   if (!nxt || !nxt.cached?.()) return Promise.resolve();
   // the shelf covers this song's cells - no software work to do (the play
   // path fetches the render it needs)
-  if (nxt.hasRenders) return Promise.resolve();
+  if ((nxt.renders ?? 0) > 0) return Promise.resolve();
   return nxt.load().then((got) =>
     getBake(nxt.name, wantRatio(got.bpm), got.blob.size).then((b) => {
       if (!b) requestBake(nxt.name, got.blob, wantRatio(got.bpm), urgent);

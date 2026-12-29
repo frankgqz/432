@@ -45,16 +45,31 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     this.dropped = 0;
     this.h32 = null;
     this.hf = null;
+    // zero-alloc diag ring (Frank 2026-12-28: "some log of what is happening
+    // to the buffer") - 96 events x [quantum, backlog, avail, got, drop, shed]
+    this.ev = new Int32Array(96 * 6);
+    this.evW = 0;
+    this.q = 0;
     this.port.onmessage = (e) => {
       if (e.data && e.data.wasm) this.boot(e.data);
       else if (e.data === "ping") this.port.postMessage({ pong: !!this.state });
       else if (e.data && e.data.reset) this.reset();
       else if (e.data === "stats") {
         // probe: did we drop frames (= the audio ran fast to catch up)?
+        // events = flat [q, backlog, avail, got, drop, shed] triples,
+        // oldest first (Frank 2026-12-28: "a log of what is happening to the
+        // buffer") - overflow drops and valve sheds are counted separately
+        const cnt = Math.min(this.evW, 96);
+        const events = [];
+        for (let k = 0; k < cnt; k++) {
+          const i = ((this.evW - cnt + k) % 96) * 6;
+          for (let f = 0; f < 6; f++) events.push(this.ev[i + f]);
+        }
         this.port.postMessage({
           stats: {
             dropped: this.dropped,
             backlog: (this.ringW - this.ringR) & MASK,
+            events,
           },
         });
       }
@@ -181,6 +196,8 @@ class RBPitchProcessor extends AudioWorkletProcessor {
 
     this.views();
     const h = this.hf;
+    const d0 = this.dropped; // diag: split overflow drops from valve sheds
+    let gotTot = 0, availMax = 0;
     if (n > 0) {
       for (let c = 0; c < 2; c++) {
         const src = inp[Math.min(c, inp.length - 1)];
@@ -197,8 +214,10 @@ class RBPitchProcessor extends AudioWorkletProcessor {
       if (free <= 0) break;
       const avail = this.ex.rb_available(this.state);
       if (avail <= 0) break;
+      if (avail > availMax) availMax = avail;
       const got = this.ex.rb_retrieve(this.state, this.outPtr, Math.min(Math.min(avail, 4096), free));
       if (got <= 0) break;
+      gotTot += got;
       this.pushRing([
         h.subarray(this.outBuf[0] >> 2, (this.outBuf[0] >> 2) + got),
         h.subarray(this.outBuf[1] >> 2, (this.outBuf[1] >> 2) + got),
@@ -211,13 +230,23 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     // jump-forward Frank called "occasionally it super speeds up"
     const back = (this.ringW - this.ringR) & MASK;
     const excess = back - BACKLOG_CAP;
-    if (excess > 0) {
-      const shed = Math.min(excess, 8);
+    const shed = excess > 0 ? Math.min(excess, 8) : 0;
+    if (shed > 0) {
       this.ringR = (this.ringR + shed) & MASK;
       this.dropped += shed;
     }
 
     this.popRing(out, out[0].length, chs);
+    // diag ring: interesting quanta + a 1.4s heartbeat, zero alloc
+    this.q++;
+    const dd = this.dropped - d0;
+    const back2 = (this.ringW - this.ringR) & MASK;
+    if (dd > 0 || availMax > 4096 || this.q % 512 === 0) {
+      const i = (this.evW % 96) * 6;
+      this.ev[i] = this.q; this.ev[i + 1] = back2; this.ev[i + 2] = availMax;
+      this.ev[i + 3] = gotTot; this.ev[i + 4] = dd - shed; this.ev[i + 5] = shed;
+      this.evW++;
+    }
     return true;
   }
 }

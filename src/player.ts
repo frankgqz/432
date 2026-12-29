@@ -721,3 +721,42 @@ export function initPlayer(): void {
     engine.seek(((e.clientX - rect.left) / rect.width) * d);
   };
 }
+
+// ?debug overlay (Frank 2026-12-28: "how do I log the phone's buffer") -
+// open the app with ?debug, reproduce the glitch, then screenshot this panel
+// and send it (or hit copy log and paste). no backend, no server.
+if (location.search.indexOf("debug") >= 0) {
+  const box = document.createElement("pre");
+  box.id = "debuglog";
+  box.style.cssText =
+    "position:fixed;left:8px;right:8px;bottom:8px;max-height:38vh;overflow:auto;" +
+    "background:#000c;color:#9f9;font:11px/1.35 monospace;padding:8px 10px;" +
+    "border-radius:8px;white-space:pre-wrap;z-index:99;user-select:text";
+  const btn = document.createElement("button");
+  btn.textContent = "copy log";
+  btn.style.cssText =
+    "position:fixed;right:12px;top:12px;z-index:100;padding:8px 12px;" +
+    "border-radius:8px;border:0;background:#363;color:#fff;font:13px sans-serif";
+  btn.onclick = () => navigator.clipboard.writeText(box.textContent || "");
+  document.body.appendChild(box);
+  document.body.appendChild(btn);
+  setInterval(() => {
+    void engine.ringStats().then((s) => {
+      if (!s) return;
+      const diag = s.diag
+        .map((d) => `${(d[0] / 1000) | 0}s ${d[1]} ${d[2].toFixed(2)}>${d[3].toFixed(2)}`)
+        .join(" | ");
+      const ev = s.events;
+      const rows: string[] = [];
+      for (let i = 0; i + 5 < ev.length; i += 6) {
+        rows.push(`q${ev[i]} back=${ev[i + 1]} avail=${ev[i + 2]} got=${ev[i + 3]} drop=${ev[i + 4]} shed=${ev[i + 5]}`);
+      }
+      box.textContent = [
+        `dropped=${s.dropped} backlog=${s.backlog} rate=${s.rate.toFixed(3)} pos=${s.pos.toFixed(1)}`,
+        `diag: ${diag}`,
+        `ring(q back avail got drop shed):`,
+        ...rows,
+      ].join("\n");
+    });
+  }, 1500);
+}

@@ -436,18 +436,33 @@ export class Engine {
     return this.tempo / this.bakedAt;
   }
 
+  // diag (Frank 2026-12-28): every corrector seek + rate change, capped ring -
+  // the "overflow catchup" family lives here
+  private diag: Array<[number, string, number, number]> = [];
+  private diagLog(kind: string, a: number, b: number): void {
+    this.diag.push([performance.now() | 0, kind, a, b]);
+    if (this.diag.length > 128) this.diag.shift();
+  }
+
   // probe (Frank 2026-12-28): did the ring drop frames (= audio ran fast to
   // catch up)? reset() clears the counter at every track load, so a clean
   // transition shows dropped: 0.
-  ringStats(): Promise<{ dropped: number; backlog: number } | null> {
+  ringStats(): Promise<{ dropped: number; backlog: number; events: number[]; diag: Array<[number, string, number, number]>; rate: number; pos: number } | null> {
     return new Promise((res) => {
       const node = this.node;
       if (!node) return res(null);
       const on = (e: MessageEvent): void => {
-        const d = (e.data || {}) as { stats?: { dropped: number; backlog: number } };
+        const d = (e.data || {}) as { stats?: { dropped: number; backlog: number; events?: number[] } };
         if (!d.stats) return;
         node.port.removeEventListener("message", on);
-        res(d.stats);
+        res({
+          dropped: d.stats.dropped,
+          backlog: d.stats.backlog,
+          events: d.stats.events ?? [],
+          diag: this.diag.slice(-64),
+          rate: this.el ? this.el.playbackRate : 0,
+          pos: this.el ? this.el.currentTime : 0,
+        });
       };
       node.port.addEventListener("message", on);
       node.port.start(); // start() is required or incoming messages never dispatch
@@ -466,7 +481,11 @@ export class Engine {
     const rate = this.tempo / this.bakedAt;
     const p = this.node.parameters.get("pitchScale");
     if (p) p.value = Math.pow(2, cents / 1200) / rate;
-    if (this.el) this.el.playbackRate = rate;
+    if (this.el) {
+      const was = this.el.playbackRate;
+      this.el.playbackRate = rate;
+      if (was !== rate) this.diagLog("rate", was, rate);
+    }
     this.onTune?.(); // the dot re-checks on EVERY rate change
   }
 
@@ -480,6 +499,7 @@ export class Engine {
     if (!this.el || !this.el.src) return;
     // offset is SONG seconds; the element's clock is the baked file's
     if (Math.abs(this.el.currentTime * this.bakedAt - this.offset) > 0.25) {
+      this.diagLog("seek", this.offset, this.el.currentTime * this.bakedAt);
       this.el.currentTime = this.offset / this.bakedAt;
     }
     void this.el.play().catch(() => {

@@ -3,10 +3,10 @@
 // resolves its own audio (device cache first, the /audio shelf door second).
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
-import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap5 } from "./mix";
+import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap10 } from "./mix";
+import { getBake, putBake, requestBake, persistStore, pruneQueue, onBake, purgeOldBakes } from "./bake";
 import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
-import { getBake, requestBake, persistStore, pruneQueue, onBake } from "./bake";
 
 export interface Loaded {
   blob: Blob;
@@ -30,6 +30,10 @@ export interface PlayItem {
   title: string;  // what the block shows
   load: () => Promise<Loaded>;
   cached?: () => boolean; // already on THIS device (bake-ahead never fetches)
+  // temporal renders (Frank 2026-12-29): the shelf holds the 10% cells for
+  // this song - fetch one instead of baking it on-device
+  hasRenders?: boolean;
+  fetchRender?: (ratio: number) => Promise<Blob | null>;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -107,7 +111,11 @@ function paintNextDot(): void {
   const nxt = items[(index + 1) % items.length];
   // an uncached next song can never be pre-rendered without a fetch, and
   // fetching on a hint is forbidden (Frank 2026-12-25) - it would stretch
-  if (!nxt || !nxt.cached?.()) return put("wait", "next song: not pre-rendered");
+  if (!nxt) return put("wait", "next song: not pre-rendered");
+  // shelf renders make any cell clean on arrival (the play path fetches the
+  // cell) - the dot only reads the row's flag, it never fetches
+  if (nxt.hasRenders) return put("ready", "next song: all bpm renders ready (plays clean)");
+  if (!nxt.cached?.()) return put("wait", "next song: not pre-rendered");
   void nxt.load().then((got) => {
     const ratio = wantRatio(got.bpm);
     // the 1.00 cell needs no pre-render at all - the original plays untouched
@@ -133,7 +141,7 @@ async function start(i: number): Promise<void> {
   // the browser never resamples. no bake = play the source live-stretched
   // (today's chain) and bake in the background for the next play.
   const ratio = wantRatio(got.bpm);
-  const bake = bakeOn ? await getBake(it.name, ratio, got.blob.size) : null;
+  const bake = await resolveRender(it, got, ratio);
   await engine.load(got.blob, bake, bake ? ratio : 1);
   applyMeta(i, got);
   // first play STAMPS run behind the sound (Frank 2026-12-22: clicking a
@@ -141,6 +149,27 @@ async function start(i: number): Promise<void> {
   // background work; they land a few seconds in and heal the badges.
   void stamp(got, it);
   armBakeSchedule(it, got, ratio);
+}
+
+// The one place a cell's audio is resolved (Frank 2026-12-29: "if bpm
+// changed and no temporal render on disk, render bpm changed with
+// software"): local bake first (offline car play), then the shelf's
+// temporal render (downloaded once, cached like any bake), else null -
+// the caller plays live-stretched and the software fallback fills it in.
+async function resolveRender(it: PlayItem, got: Loaded, ratio: number): Promise<Blob | null> {
+  if (Math.abs(ratio - 1) < 1e-9) return null;
+  const local = await getBake(it.name, ratio, got.blob.size);
+  if (local) return local;
+  if (it.hasRenders && it.fetchRender) {
+    try {
+      const remote = await it.fetchRender(ratio);
+      if (remote) {
+        await putBake(it.name, ratio, got.blob.size, remote);
+        return remote;
+      }
+    } catch { /* shelf unreachable - fall through to software */ }
+  }
+  return null;
 }
 
 // ---------- the bake schedule (Frank 2026-12-28: checkbox, not always-on) ----------
@@ -154,13 +183,27 @@ let bakeTimer = 0;
 
 function wantRatio(bpm: number | null | undefined): number {
   // the ratio this song WILL play at: the matcher's cell per song, or the
-  // manual knob (already on the 5% grid) carried across songs
-  return mixIdx ? mixRatio(bpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]) : snap5(engine.tempo);
+  // manual knob (already on the 10% grid) carried across songs
+  return mixIdx ? mixRatio(bpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]) : snap10(engine.tempo);
 }
 
 function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): void {
   if (Math.abs(ratio - 1) < 1e-9) return;
-  void getBake(name, ratio, blob.size).then((b) => { if (!b) requestBake(name, blob, ratio, urgent); });
+  // the software fallback (Frank 2026-12-29: "if bpm changed and no temporal
+  // render on disk, render bpm changed with software") - only when nothing
+  // covers the cell already: local bake or the shelf's render
+  void getBake(name, ratio, blob.size).then((b) => {
+    if (b) return;
+    const it = items.find((x) => x.name === name);
+    if (it?.hasRenders && it.fetchRender) {
+      void it.fetchRender(ratio).then((remote) => {
+        if (remote) void putBake(name, ratio, blob.size, remote);
+        else if (bakeOn) requestBake(name, blob, ratio, urgent);
+      }).catch(() => { if (bakeOn) requestBake(name, blob, ratio, urgent); });
+      return;
+    }
+    if (bakeOn) requestBake(name, blob, ratio, urgent);
+  });
 }
 
 // The ONE place the pre-render schedule is armed. Called from every path a
@@ -211,6 +254,9 @@ function armBakeSchedule(it: PlayItem, got: Loaded, ratio: number): void {
 function bakeAhead(urgent = false): Promise<void> {
   const nxt = items[(index + 1) % items.length];
   if (!nxt || !nxt.cached?.()) return Promise.resolve();
+  // the shelf covers this song's cells - no software work to do (the play
+  // path fetches the render it needs)
+  if (nxt.hasRenders) return Promise.resolve();
   return nxt.load().then((got) =>
     getBake(nxt.name, wantRatio(got.bpm), got.blob.size).then((b) => {
       if (!b) requestBake(nxt.name, got.blob, wantRatio(got.bpm), urgent);
@@ -239,7 +285,7 @@ function scheduleCurrentBake(): void {
     // next-first order as the settle timer; both used to race and the
     // playing song's request landed first (Frank: "still sometimes
     // rendering the playing song not the next").
-    const ratio = snap5(engine.tempo);
+    const ratio = snap10(engine.tempo);
     bakeAhead(true).then(() => {
       // by NAME (the object identity dies if refreshQueue rebuilds items)
       if (bakeOn && items[index]?.name === it.name) ensureBake(it.name, g.blob, ratio);
@@ -264,9 +310,9 @@ engine.onTail = (wall) => {
     items[want].load().then(async (got) => {
       if (armedIdx !== want) return; // a skip beat us
       armedGot = got;
-      // the incoming plays baked too if its cell is already rendered
+      // the incoming plays baked too: local cache, then the shelf render
       const ratio = wantRatio(got.bpm);
-      const bake = bakeOn ? await getBake(items[want].name, ratio, got.blob.size) : null;
+      const bake = await resolveRender(items[want], got, ratio);
       if (armedIdx !== want) return; // the await above may have been skipped past
       engine.armNext(got.blob, bake, bake ? ratio : 1);
       // this IS the next song and it plays in seconds - urgent, so it never
@@ -543,6 +589,8 @@ function fmtTime(s: number): string {
 }
 
 export function initPlayer(): void {
+  // old pre-temporal bakes die once per device (Frank 2026-12-29)
+  void purgeOldBakes();
   // the bar stays; the extras row (key/bpm) is a top-of-page affair
   // (Frank 2026-12-22: "when scrolled to the top there will be additional switches")
   const onScroll = () => {
@@ -566,8 +614,8 @@ export function initPlayer(): void {
   };
   $("keyUp").onclick = () => { engine.setKey(engine.keySemis + 1); $("keyVal").textContent = fmtKey(); paintKey(); };
   $("keyDown").onclick = () => { engine.setKey(engine.keySemis - 1); $("keyVal").textContent = fmtKey(); paintKey(); };
-  $("bpmUp").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 + 0.05); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
-  $("bpmDown").onclick = () => { engine.setTempo(Math.round(engine.tempo * 20) / 20 - 0.05); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
+  $("bpmUp").onclick = () => { engine.setTempo(Math.round(engine.tempo * 10) / 10 + 0.1); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
+  $("bpmDown").onclick = () => { engine.setTempo(Math.round(engine.tempo * 10) / 10 - 0.1); $("bpmVal").textContent = fmtBpm(); try { localStorage.setItem("432.tempo", String(engine.tempo)); } catch { /* private mode */ } scheduleCurrentBake(); };
   $("mixBtn").onclick = () => {
     mixIdx = (mixIdx + 1) % (MIX_TARGETS.length + 1);
     localStorage.setItem("mix432", String(mixIdx));

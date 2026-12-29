@@ -6,6 +6,7 @@ import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefr
 // queue then follows the checkboxes (Frank 2026-12-24)
 setQueueRefresher(() => playlistItems());
 import { tuningLabel } from "./tuning";
+import { renderName, RENDER_GRID } from "./mix";
 
 interface Track {
   id: string;
@@ -29,6 +30,10 @@ interface Track {
   key?: string | null;
   bpm?: number | null;
   lufs?: number | null;
+  // temporal renders (Frank 2026-12-29): the add-time "temporal render" ask,
+  // and how many 10% cells the shelf actually holds (10 = all bpm renders)
+  temporal?: number;
+  renders?: number;
 }
 
 type Tri = 1 | -1; // +1 include, -1 exclude
@@ -242,7 +247,11 @@ function badgeFor(t: Track): string {
     if (b === "fail") {
       return `<button class="badge shipped oops" title="could not measure - tap re-analyze to try again">failed</button>`;
     }
-    return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="in ubuntu - downloaded, converted, verified on the server">shipped</button>`;
+    return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="in ubuntu - downloaded, converted, verified on the server">${
+      // Frank 2026-12-29: the pill says WHICH audio the shelf holds - just
+      // the origin, or every 10% bpm render too
+      (t.renders ?? 0) >= RENDER_GRID.length ? "rendered" : "origin"
+    }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
   return t.requested
@@ -429,6 +438,13 @@ function toPlayItem(t: Track): PlayItem {
     name: fname,
     title: t.name,
     cached: () => cacheBy.has(fname),
+    // shelf temporal renders: only fetch when the row says they exist
+    hasRenders: (t.renders ?? 0) > 0,
+    fetchRender: async (ratio: number): Promise<Blob | null> => {
+      const tok = localStorage.getItem(TK) || "";
+      const r = await fetch("/render/" + encodeURIComponent(renderName(fname, ratio)), { headers: authH(tok) });
+      return r.ok ? r.blob() : null;
+    },
     load: async (): Promise<Loaded> => {
       const got = await ensureAudio(fname);
       // the row's download-time votes win (they end the analysis on play)
@@ -1074,7 +1090,13 @@ function addSong(): void {
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
   const id = vidOf(link) || crypto.randomUUID();
   const nextOrd = state.tracks.reduce((m, x) => Math.max(m, x.ord || 0), 0) + 1;
-  const t: Track = { id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0, wanted: true, requested: false, status: "queued" };
+  const t: Track = {
+    id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0,
+    wanted: true, requested: false, status: "queued",
+    // the temporal render ask (Frank 2026-12-29: "on url adding, there can be
+    // a temporal render option") - unchecked = origin only
+    temporal: $in("addtemporal").checked ? 1 : 0,
+  };
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);

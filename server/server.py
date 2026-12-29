@@ -191,6 +191,18 @@ class Shelf(BaseHTTPRequestHandler):
                         lines.append(f"{f.name}  ({f.stat().st_size // 1024} KB)")
             return self._send(200, ("\n".join(lines) + "\n").encode())
 
+        if path.startswith("/renders/"):
+            # temporal renders (Frank 2026-12-29): opus 256 tempo cells in the
+            # renders/ subfolder - derived files, one per 10% step
+            name = unquote(path[len("/renders/"):])
+            target = (SHELF / "renders" / name).resolve()
+            rd = (SHELF / "renders").resolve()
+            if rd not in target.parents or not target.is_file():
+                return self._send(404, b"not found")
+            if target.suffix.lower() != ".opus":
+                return self._send(415, b"not a render")
+            return self._send(200, target.read_bytes(), "audio/ogg")
+
         if path.startswith("/files/"):
             name = unquote(path[len("/files/"):])  # url-encoded names (spaces)
             target = (SHELF / name).resolve()

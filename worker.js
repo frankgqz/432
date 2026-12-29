@@ -86,6 +86,28 @@ export default {
         },
       });
     }
+    if (url.pathname.startsWith("/render/")) {
+      // the temporal-render door (Frank 2026-12-29: renders live on main):
+      // same auth and same shelf proxy as /audio/, but the lane's renders
+      // directory. the browser only ever carries the library token.
+      if (!(await who(req, env))) return json({ error: "unauthorized" }, 401);
+      const name = decodeURIComponent(url.pathname.slice("/render/".length));
+      if (!/^[^/\\]+\.opus$/.test(name)) {
+        return json({ error: "bad name" }, 400);
+      }
+      const upstream = await fetch("https://audio.gqz.app/renders/" + encodeURIComponent(name), {
+        headers: { Authorization: "Bearer " + (env.SHELF_TOKEN || "") },
+      });
+      if (!upstream.ok) return json({ error: "shelf " + upstream.status }, upstream.status);
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          "Content-Type": upstream.headers.get("Content-Type") || "audio/ogg",
+          "Content-Length": upstream.headers.get("Content-Length") || "",
+          "Cache-Control": "private, max-age=86400",
+        },
+      });
+    }
     if (url.pathname.startsWith("/analyze/")) {
       // the accurate votes lane (Frank 2026-12-27: "re-analyze server
       // as another option") - the shelf runs librosa on the file it
@@ -121,7 +143,7 @@ export default {
       if (url.pathname === "/api/library" && req.method === "GET") {
         const tracks = await db.prepare(
           "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, " +
-            "tuningCents, tuningConfidence, songKey, bpm, lufs FROM tracks " +
+            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders FROM tracks " +
             (me.admin ? "" : "WHERE owner = '' OR owner = ?1 ") + "ORDER BY ord, added_at, name",
         ).bind(...(me.admin ? [] : [me.email])).all();
         const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();
@@ -153,6 +175,11 @@ export default {
             key: r.songKey ?? null,
             bpm: r.bpm ?? null,
             lufs: r.lufs ?? null,
+            // temporal (Frank 2026-12-29): the add-time "temporal render" ask,
+            // and how many of the 10% cells the shelf actually holds (the
+            // pill's "origin" vs "rendered" words read this)
+            temporal: r.temporal || 0,
+            renders: r.renders || 0,
           })),
           vocab: vocab.results.map((r) => r.tag),
           purges: purges.results.map((r) => r.name),
@@ -207,7 +234,10 @@ export default {
                 "bytes = CASE WHEN ?5 > 0 THEN ?5 ELSE bytes END, " +
                 "secs = CASE WHEN ?6 > 0 THEN ?6 ELSE secs END, " +
                 "tuningCents = COALESCE(?7, tuningCents), tuningConfidence = COALESCE(?8, tuningConfidence), " +
-                "songKey = COALESCE(?9, songKey), bpm = COALESCE(?10, bpm), lufs = COALESCE(?11, lufs) " +
+                "songKey = COALESCE(?9, songKey), bpm = COALESCE(?10, bpm), lufs = COALESCE(?11, lufs), " +
+                // the temporal-render stamp (job.py): how many 10% cells now
+                // live on the shelf - only ever written by the lane
+                "renders = COALESCE(?12, renders) " +
                 "WHERE id = ?1",
             ).bind(
               id,
@@ -221,6 +251,7 @@ export default {
               t.key == null ? null : String(t.key),
               t.bpm == null ? null : Number(t.bpm),
               t.lufs == null ? null : Number(t.lufs),
+              t.renders == null ? null : Number(t.renders),
             ).run();
           }
           return json({ saved: jrows.length });
@@ -251,8 +282,8 @@ export default {
           if ((used.b || 0) + est > 1073741824) return json({ error: "1GB storage limit reached" }, 403);
         }
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) ON CONFLICT(id) DO UPDATE SET " +
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url, temporal, renders) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?21, ?22) ON CONFLICT(id) DO UPDATE SET " +
             "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, " +
             // a plain save may never un-ship a row or clear a live stamp -
             // only an explicit download request (?20) may (Frank 2026-12-26:
@@ -275,7 +306,11 @@ export default {
             "songKey=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?16 ELSE COALESCE(?16, songKey) END, " +
             "bpm=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?17 ELSE COALESCE(?17, bpm) END, " +
             "lufs=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?18 ELSE COALESCE(?18, lufs) END, " +
-            "imported_url=CASE WHEN ?19 <> '' THEN ?19 ELSE tracks.imported_url END",
+            "imported_url=CASE WHEN ?19 <> '' THEN ?19 ELSE tracks.imported_url END, " +
+            // temporal is Frank's add-time ask (it may be toggled on save);
+            // renders is JOB-owned (the lane stamps the cell count) - a plain
+            // save must never touch it
+            "temporal=?21",
         );
         const tick = db.prepare(
           "INSERT INTO playlist (user, id, wanted) VALUES (?1, ?2, ?3) ON CONFLICT(user, id) DO UPDATE SET wanted=?3",
@@ -325,6 +360,10 @@ export default {
             t.lufs == null ? null : Number(t.lufs),
             String(t.url || ""),
             body.kick ? 1 : 0,
+            // ?21 temporal (Frank's add-time ask), ?22 renders (job-owned,
+            // always starts at 0 for a plain save)
+            Number(t.temporal) || 0,
+            0,
           ).run();
           // the download door: a fresh request (progress empty) goes straight
           // to the shelf's import job - no waiting for any tick (Frank

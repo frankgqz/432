@@ -107,6 +107,56 @@ def run(args, timeout=900):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
+# ---------- temporal renders (Frank 2026-12-29) ----------
+# one opus 256 file per 10% cell in SHELF/renders/ - the shelf holds the
+# shifted audio so the phone never stretches. mirrors src/mix.ts exactly:
+# RENDER_GRID and renderName() must agree on names and cells forever.
+RENDER_GRID = [0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.3, 1.4, 1.5]
+
+
+def render_stem(master):
+    return os.path.splitext(os.path.basename(master))[0]
+
+
+def clear_renders(master):
+    # stale cells of a replaced file die with it (the slot swap renames the
+    # master; the renders carry the old bytes under the same stem)
+    rdir = os.path.join(SHELF, "renders")
+    if not os.path.isdir(rdir):
+        return
+    stem = render_stem(master)
+    for f in glob.glob(os.path.join(rdir, stem + "__*.opus")):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+def render_grid(master, progress):
+    # tempo=N plays at N× speed with pitch intact - same contract as the
+    # client's RubberBand bake (verified: tempo=2 halves the duration)
+    rdir = os.path.join(SHELF, "renders")
+    os.makedirs(rdir, exist_ok=True)
+    clear_renders(master)
+    stem = render_stem(master)
+    made = 0
+    for i, r in enumerate(RENDER_GRID):
+        progress("rendering %d/%d" % (i + 1, len(RENDER_GRID)))
+        out = os.path.join(rdir, "%s__%03d.opus" % (stem, round(r * 100)))
+        af = "rubberband=tempo=%.2f" % r
+        rr = run(["ffmpeg", "-y", "-i", master, "-vn", "-af", af,
+                  "-ar", "48000", "-c:a", "libopus", "-b:a", "256k", out], 1800)
+        if rr.returncode != 0:
+            # no rubberband filter in this ffmpeg - atempo keeps pitch too
+            rr = run(["ffmpeg", "-y", "-i", master, "-vn", "-af", "atempo=%.2f" % r,
+                      "-ar", "48000", "-c:a", "libopus", "-b:a", "256k", out], 1800)
+        if rr.returncode == 0:
+            made += 1
+        else:
+            print("render %.2f failed: %s" % (r, (rr.stderr or "")[-160:]), flush=True)
+    return made
+
+
 def run_stream(args, on_line=None, timeout=900):
     """run a command while its lines land, live - yt-dlp prints progress to
     stderr and the badge wants it now, not after. same return shape as
@@ -267,6 +317,11 @@ def main(payload):
     t["file"] = new_file
     t["bytes"] = os.path.getsize(master)
     t["progress"] = ""
+    # a re-import replaces the bytes under the same stem - stale renders of
+    # the OLD file would keep playing otherwise. always wipe; re-render
+    # below only when the row asked for temporal (Frank: no backfill)
+    clear_renders(master)
+    t["renders"] = 0
     report()
     print("shipped: " + t["file"] + " (" + str(t["bytes"]) + " bytes)", flush=True)
     # the votes land a moment later (Frank 2026-12-22: "the tempo key loudness
@@ -278,6 +333,15 @@ def main(payload):
         report()
     except Exception as e:
         print("analyze:", e, flush=True)
+
+    # temporal renders (Frank 2026-12-29: the add-time checkbox) - the 10%
+    # grid lands on the shelf as opus 256 and the cell count rides the row,
+    # so the pill can say "rendered". origin-only rows skip this entirely.
+    if t.get("temporal"):
+        t["renders"] = render_grid(master, progress)
+        t["progress"] = ""
+        report()
+        print("rendered: %d cells" % t["renders"], flush=True)
     shutil.rmtree(work, ignore_errors=True)
 
 

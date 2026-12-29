@@ -6,7 +6,10 @@
 export const MIX_TARGETS = [115, 128, 138];
 // the bound ladder (Frank 2026-12-28: "5% 10% 20%") - each rung admits one
 // more cell tier: 5% = ±5, 10% = ±5/±10, 20% = ±5/±10/±15/±20
-export const MIX_BOUNDS = [Infinity, 0.05, 0.1, 0.2];
+// 10% CELLS (Frank 2026-12-29: "bpm 10%" / "delete the 5% 15%") - the 5%
+// and 15% half-steps are gone: every ratio lands on a multiple of 0.10 and
+// the same grid serves the matcher, the knob and the server's renders.
+export const MIX_BOUNDS = [Infinity, 0.1, 0.2];
 
 // the fold: trust the number inside 80-175, double/halve outside it
 // (Frank: "if it's 70 it's treated as 140 as it's below the 90")
@@ -22,13 +25,24 @@ export function foldBpm(bpm: number): number {
 // rubber band (the band is the max stretch - beyond it the song plays nearer
 // its own speed). 1 = leave alone
 //
-// 5% CELLS (Frank 2026-12-28: "songs to only shift by increments of 5%
-// compared to their original bpm, so it can sit in these bake % more") -
-// every ratio lands on a multiple of 0.05, so the matcher, the manual ±5%
-// buttons and the bake cache all share one grid. the bound limits which
-// cells are eligible (5% bound = 0.95/1.00/1.05 only).
-export function snap5(ratio: number): number {
-  return Math.round(ratio * 20) / 20;
+// the render grid (Frank 2026-12-29): "delete the 5% 15%" = the 5% and 15%
+// cell tiers are gone - pure 10% multiples across the full 0.50..1.50 range
+// ("bpm 10%", range stays full per the earlier pick). 1.00 excluded (the
+// source plays untouched there). server/job.py mirrors this list exactly -
+// one grid for matcher, knob and pre-renders.
+export const RENDER_GRID = [0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.3, 1.4, 1.5];
+
+// the shelf render name: <stem>__<pct>.opus - mirrored by server/job.py
+export function renderName(name: string, ratio: number): string {
+  const stem = name.replace(/\.[^.]+$/, "");
+  return stem + "__" + String(Math.round(ratio * 100)).padStart(3, "0") + ".opus";
+}
+
+// every ratio lands on a multiple of 0.10, so the matcher, the manual
+// buttons and the render cache all share one grid. the bound limits which
+// cells are eligible (10% bound = 0.90/1.00/1.10 only).
+export function snap10(ratio: number): number {
+  return Math.round(ratio * 10) / 10;
 }
 export function mixRatio(bpm: number | null | undefined, target: number, bound: number): number {
   if (!bpm || bpm <= 0 || !target) return 1;
@@ -38,8 +52,8 @@ export function mixRatio(bpm: number | null | undefined, target: number, bound: 
   const lo = Math.max(0.5, 1 - bound);
   const hi = Math.min(2, 1 + bound);
   let best = 1, bestd = Math.abs(r - 1);
-  for (let k = Math.ceil(lo * 20 - 1e-9); k <= Math.floor(hi * 20 + 1e-9); k++) {
-    const cell = k / 20;
+  for (let k = Math.ceil(lo * 10 - 1e-9); k <= Math.floor(hi * 10 + 1e-9); k++) {
+    const cell = k / 10;
     const d = Math.abs(r - cell);
     // exact ties prefer the cell closer to 1.00 (shift less)
     if (d < bestd - 1e-9 || (Math.abs(d - bestd) <= 1e-9 && Math.abs(cell - 1) < Math.abs(best - 1) - 1e-9)) {

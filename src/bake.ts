@@ -12,7 +12,10 @@
 // the key - a new bake engine simply never matches old entries.
 import { openDb } from "./library";
 
-export const BAKE_VERSION = 1;
+// v2 (Frank 2026-12-29: "old bakes deleted yes"): the 5% grid and its cells
+// are gone - the old renders can never match the new 10% keys, so the whole
+// store is cleared once and starts over.
+export const BAKE_VERSION = 2;
 export const BAKE_LIMIT = 5 * 1024 * 1024 * 1024; // Frank: "5gb I think"
 
 export interface Bake {
@@ -32,6 +35,23 @@ function key(name: string, ratio: number, srcBytes: number): string {
 
 function store(db: IDBDatabase, mode: IDBTransactionMode): IDBObjectStore {
   return db.transaction("bakes", mode).objectStore("bakes");
+}
+
+// one-shot purge of the pre-temporal-render bakes (Frank 2026-12-29:
+// "old bakes deleted yes") - keyed on the version marker so every future
+// grid change re-clears exactly once per device.
+export async function purgeOldBakes(): Promise<void> {
+  try {
+    if (localStorage.getItem("432.bakesPurged") === String(BAKE_VERSION)) return;
+    const db = await openDb();
+    await new Promise<void>((res) => {
+      const tx = db.transaction("bakes", "readwrite");
+      tx.objectStore("bakes").clear();
+      tx.oncomplete = () => res();
+      tx.onerror = () => res();
+    });
+    localStorage.setItem("432.bakesPurged", String(BAKE_VERSION));
+  } catch { /* private mode - old entries just age out via the LRU */ }
 }
 
 export async function getBake(name: string, ratio: number, srcBytes: number): Promise<Blob | null> {

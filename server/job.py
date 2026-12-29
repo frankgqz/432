@@ -314,6 +314,9 @@ def main(payload):
             print("old file removed: " + old_file, flush=True)
         except OSError:
             pass
+        # the old stem's renders orphan too (a rename re-imports under a new
+        # stem; the old cells would linger unaddressed on the shelf)
+        clear_renders(os.path.join(SHELF, old_file))
     t["file"] = new_file
     t["bytes"] = os.path.getsize(master)
     t["progress"] = ""

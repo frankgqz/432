@@ -250,7 +250,7 @@ function badgeFor(t: Track): string {
     return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="in ubuntu - downloaded, converted, verified on the server">${
       // Frank 2026-12-29: the pill says WHICH audio the shelf holds - just
       // the origin, or every 10% bpm render too
-      (t.renders ?? 0) >= RENDER_GRID.length ? "rendered" : "origin"
+      (t.renders ?? 0) >= RENDER_GRID.length ? "rendered" : (t.renders ?? 0) > 0 ? `renders ${t.renders}` : "origin"
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)

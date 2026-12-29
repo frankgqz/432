@@ -733,20 +733,28 @@ export function initPlayer(): void {
 // open the app with ?debug, reproduce the glitch, then screenshot this panel
 // and send it (or hit copy log and paste). no backend, no server.
 if (location.search.indexOf("debug") >= 0) {
-  const box = document.createElement("pre");
-  box.id = "debuglog";
-  box.style.cssText =
-    "position:fixed;left:8px;right:8px;bottom:8px;max-height:38vh;overflow:auto;" +
-    "background:#000c;color:#9f9;font:11px/1.35 monospace;padding:8px 10px;" +
-    "border-radius:8px;white-space:pre-wrap;z-index:99;user-select:text";
+  // the whole debug UI lives in the BOTTOM strip - the first version parked
+  // the copy button top-right ON TOP of the play button and muted the app
+  // (Frank 2026-12-28: "the copy log is over the play button")
+  const wrap = document.createElement("div");
+  wrap.style.cssText =
+    "position:fixed;left:8px;right:8px;bottom:8px;z-index:99;display:flex;" +
+    "flex-direction:column;gap:4px;pointer-events:none";
   const btn = document.createElement("button");
   btn.textContent = "copy log";
   btn.style.cssText =
-    "position:fixed;right:12px;top:12px;z-index:100;padding:8px 12px;" +
-    "border-radius:8px;border:0;background:#363;color:#fff;font:13px sans-serif";
+    "align-self:flex-end;pointer-events:auto;padding:6px 10px;" +
+    "border-radius:8px;border:0;background:#363;color:#fff;font:12px sans-serif";
+  const box = document.createElement("pre");
+  box.id = "debuglog";
+  box.style.cssText =
+    "margin:0;pointer-events:auto;max-height:34vh;overflow:auto;background:#000c;" +
+    "color:#9f9;font:11px/1.35 monospace;padding:8px 10px;border-radius:8px;" +
+    "white-space:pre-wrap;user-select:text";
   btn.onclick = () => navigator.clipboard.writeText(box.textContent || "");
-  document.body.appendChild(box);
-  document.body.appendChild(btn);
+  wrap.appendChild(btn);
+  wrap.appendChild(box);
+  document.body.appendChild(wrap);
   setInterval(() => {
     void engine.ringStats().then((s) => {
       if (!s) return;

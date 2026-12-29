@@ -219,6 +219,7 @@ export class Engine {
         if (!this.pauseAt) this.pauseAt = now;
         if (now - this.pauseAt > 3000) {
           this.pauseAt = 0;
+          this.healRate(); // interruptions reset rate/preservesPitch platform-side
           void this.el.play().catch(() => {});
         }
       } else this.pauseAt = 0;
@@ -474,6 +475,22 @@ export class Engine {
     });
   }
 
+  // self-heal the element tuning (Frank 2026-12-28: "the music plays fast
+  // and... only fixes after I refresh") - an interruption can reset
+  // playbackRate/preservesPitch platform-side; every revive and heartbeat
+  // re-asserts and LOGS the drift ("heal") so the cause names itself
+  private healRate(): void {
+    const el = this.el;
+    if (!el) return;
+    const rate = this.tempo / this.bakedAt;
+    if (Math.abs(el.playbackRate - rate) > 1e-6 || el.preservesPitch !== false) {
+      this.diagLog("heal", el.playbackRate, rate);
+      el.preservesPitch = false;
+      (el as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = false;
+      el.playbackRate = rate;
+    }
+  }
+
   private applyTuning(): void {
     if (!this.node) return;
     // auto-432 (roadmap #7): a 432 source shifts 0, a 442 source shifts
@@ -518,7 +535,9 @@ export class Engine {
       // self-heal: "playing" but the element sits paused and not ended = the
       // OS or a gesture hiccup stopped it - nudge it back to life.
       this.healTimer = window.setInterval(() => {
-        if (this.playing && this.el && this.el.src && this.el.paused && !this.el.ended) {
+        if (!this.playing || !this.el || !this.el.src) return;
+        this.healRate(); // belt: a drift that no revive caught heals here anyway
+        if (this.el.paused && !this.el.ended) {
           void this.el.play().catch(() => {});
         }
       }, 1500);

@@ -4,8 +4,9 @@
 // guesses into the felt band (70 reads as 140, 220 reads as 110) and the
 // ratio pulls each song to the target tempo - clamped by the rubber band.
 export const MIX_TARGETS = [115, 128, 138];
-// the bound ladder (Frank 2026-12-28: "5% 10% 20%") - each rung admits one
-// more cell tier: 5% = ±5, 10% = ±5/±10, 20% = ±5/±10/±15/±20
+// the bound ladder: each rung admits one more cell tier - 10% = ±10,
+// 20% = ±10/±20 (the 5% rung died with the 5% cells: it would admit only
+// 1.00 and silently mean "never shift")
 // 10% CELLS (Frank 2026-12-29: "bpm 10%" / "delete the 5% 15%") - the 5%
 // and 15% half-steps are gone: every ratio lands on a multiple of 0.10 and
 // the same grid serves the matcher, the knob and the server's renders.

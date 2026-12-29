@@ -283,7 +283,7 @@ export default {
         }
         const stmt = db.prepare(
           "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url, temporal, renders) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?21, ?22) ON CONFLICT(id) DO UPDATE SET " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, COALESCE(?21, 0), ?22) ON CONFLICT(id) DO UPDATE SET " +
             "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, " +
             // a plain save may never un-ship a row or clear a live stamp -
             // only an explicit download request (?20) may (Frank 2026-12-26:
@@ -307,10 +307,10 @@ export default {
             "bpm=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?17 ELSE COALESCE(?17, bpm) END, " +
             "lufs=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN ?18 ELSE COALESCE(?18, lufs) END, " +
             "imported_url=CASE WHEN ?19 <> '' THEN ?19 ELSE tracks.imported_url END, " +
-            // temporal is Frank's add-time ask (it may be toggled on save);
-            // renders is JOB-owned (the lane stamps the cell count) - a plain
-            // save must never touch it
-            "temporal=?21",
+            // temporal is Frank's add-time ask (present on saves = editable;
+            // ABSENT keeps whatever is stored - an old client's echo must
+            // not wipe the flag). renders is JOB-owned: never written here.
+            "temporal=COALESCE(?21, temporal)",
         );
         const tick = db.prepare(
           "INSERT INTO playlist (user, id, wanted) VALUES (?1, ?2, ?3) ON CONFLICT(user, id) DO UPDATE SET wanted=?3",
@@ -360,9 +360,9 @@ export default {
             t.lufs == null ? null : Number(t.lufs),
             String(t.url || ""),
             body.kick ? 1 : 0,
-            // ?21 temporal (Frank's add-time ask), ?22 renders (job-owned,
-            // always starts at 0 for a plain save)
-            Number(t.temporal) || 0,
+            // ?21 temporal (Frank's add-time ask; null = absent, keeps the
+            // stored flag), ?22 renders (job-owned, always starts at 0)
+            t.temporal == null ? null : (Number(t.temporal) ? 1 : 0),
             0,
           ).run();
           // the download door: a fresh request (progress empty) goes straight

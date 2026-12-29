@@ -110,8 +110,12 @@ export class Engine {
       // 48k (probed 3/3) and phone output runs 48k - pinning kills the decode
       // resample a device-default rate would insert. falls back free.
       let ctx: AudioContext;
-      try { ctx = new AudioContext({ sampleRate: 48000 }); }
-      catch { ctx = new AudioContext(); }
+      // latencyHint "playback" = a bigger platform output buffer: the ONLY
+      // absorber of late process() calls (Frank 2026-12-28 logs: 200ms stalls
+      // from other apps starving the audio thread - the in-worklet ring can't
+      // cover those, the device buffer must)
+      try { ctx = new AudioContext({ sampleRate: 48000, latencyHint: "playback" }); }
+      catch { ctx = new AudioContext({ latencyHint: "playback" }); }
       // rubber band's pitch stage: its worklet, booted from the wasm binary
       await ctx.audioWorklet.addModule(rbProcessorUrl);
       const node = new AudioWorkletNode(ctx, "rb-pitch", {

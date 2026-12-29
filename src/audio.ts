@@ -439,7 +439,7 @@ export class Engine {
   // diag (Frank 2026-12-28): every corrector seek + rate change, capped ring -
   // the "overflow catchup" family lives here
   private diag: Array<[number, string, number, number]> = [];
-  private diagLog(kind: string, a: number, b: number): void {
+  diagLog(kind: string, a: number, b: number): void {
     this.diag.push([performance.now() | 0, kind, a, b]);
     if (this.diag.length > 128) this.diag.shift();
   }

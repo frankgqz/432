@@ -34,6 +34,11 @@ export interface PlayItem {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const engine = new Engine();
+// tab switches in the diag log: the alt-tab crackle correlation (Frank
+// 2026-12-28) becomes timestamps instead of a hunch
+document.addEventListener("visibilitychange", () => {
+  engine.diagLog("vis", document.hidden ? 1 : 0, 0);
+});
 // live ring probe (verification only): window.__ring() -> { dropped, backlog }
 (window as unknown as Record<string, unknown>).__ring = () => engine.ringStats();
 
@@ -218,6 +223,8 @@ let settleTimer = 0;
 // a bake so the next play is pristine (Frank: linger = re-bake)
 function scheduleCurrentBake(): void {
   window.clearTimeout(bakeTimer);
+  // linger 15s after the LAST knob move (Frank 2026-12-28: "still wait a
+  // bit" while playing with bpm) - fiddling pushes the bake away, never near
   bakeTimer = window.setTimeout(() => {
     const it = items[index];
     const g = curGot;
@@ -232,7 +239,7 @@ function scheduleCurrentBake(): void {
       // by NAME (the object identity dies if refreshQueue rebuilds items)
       if (bakeOn && items[index]?.name === it.name) ensureBake(it.name, g.blob, ratio);
     });
-  }, 5000);
+  }, 15000);
 }
 
 // the crossfade walk (Frank 2026-12-23: "two songs overlapping by x
@@ -748,13 +755,13 @@ if (location.search.indexOf("debug") >= 0) {
         .join(" | ");
       const ev = s.events;
       const rows: string[] = [];
-      for (let i = 0; i + 5 < ev.length; i += 6) {
-        rows.push(`q${ev[i]} back=${ev[i + 1]} avail=${ev[i + 2]} got=${ev[i + 3]} drop=${ev[i + 4]} shed=${ev[i + 5]}`);
+      for (let i = 0; i + 6 < ev.length; i += 7) {
+        rows.push(`q${ev[i]} back=${ev[i + 1]} avail=${ev[i + 2]} got=${ev[i + 3]} drop=${ev[i + 4]} shed=${ev[i + 5]} late=${ev[i + 6]}`);
       }
       box.textContent = [
         `dropped=${s.dropped} backlog=${s.backlog} rate=${s.rate.toFixed(3)} pos=${s.pos.toFixed(1)}`,
         `diag: ${diag}`,
-        `ring(q back avail got drop shed):`,
+        `ring(q back avail got drop shed late): late>4 = platform jank`,
         ...rows,
       ].join("\n");
     });

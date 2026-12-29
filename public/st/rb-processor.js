@@ -46,24 +46,27 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     this.h32 = null;
     this.hf = null;
     // zero-alloc diag ring (Frank 2026-12-28: "some log of what is happening
-    // to the buffer") - 96 events x [quantum, backlog, avail, got, drop, shed]
-    this.ev = new Int32Array(96 * 6);
+    // to the buffer") - 96 events x [quantum, backlog, avail, got, drop, shed,
+    // lateMs]; lateMs > 4 marks a quantum the PLATFORM handed us late (an
+    // audio-thread deadline miss = the crackle family the ring can't see)
+    this.ev = new Int32Array(96 * 7);
     this.evW = 0;
     this.q = 0;
+    this.lastT = 0;
     this.port.onmessage = (e) => {
       if (e.data && e.data.wasm) this.boot(e.data);
       else if (e.data === "ping") this.port.postMessage({ pong: !!this.state });
       else if (e.data && e.data.reset) this.reset();
       else if (e.data === "stats") {
         // probe: did we drop frames (= the audio ran fast to catch up)?
-        // events = flat [q, backlog, avail, got, drop, shed] triples,
+        // events = flat [q, backlog, avail, got, drop, shed, lateMs] groups,
         // oldest first (Frank 2026-12-28: "a log of what is happening to the
         // buffer") - overflow drops and valve sheds are counted separately
         const cnt = Math.min(this.evW, 96);
         const events = [];
         for (let k = 0; k < cnt; k++) {
-          const i = ((this.evW - cnt + k) % 96) * 6;
-          for (let f = 0; f < 6; f++) events.push(this.ev[i + f]);
+          const i = ((this.evW - cnt + k) % 96) * 7;
+          for (let f = 0; f < 7; f++) events.push(this.ev[i + f]);
         }
         this.port.postMessage({
           stats: {
@@ -181,6 +184,12 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     const inp = inputs[0];
     const n = inp && inp[0] ? inp[0].length : 0;
     const chs = Math.min(2, out.length);
+    // jank probe: the platform must call us every 2.67ms. a longer gap = the
+    // audio thread missed its deadline (the glitch happens AROUND us: the
+    // ring stays clean while the speaker crackles - Frank 2026-12-28)
+    const now = performance.now();
+    const late = this.lastT ? Math.round(now - this.lastT) : 0;
+    this.lastT = now;
 
     if (!this.ex || !this.state) {
       // wasm still booting — pass through dry rather than cut the audio
@@ -241,10 +250,11 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     this.q++;
     const dd = this.dropped - d0;
     const back2 = (this.ringW - this.ringR) & MASK;
-    if (dd > 0 || availMax > 4096 || this.q % 512 === 0) {
-      const i = (this.evW % 96) * 6;
+    if (dd > 0 || availMax > 4096 || late > 4 || this.q % 512 === 0) {
+      const i = (this.evW % 96) * 7;
       this.ev[i] = this.q; this.ev[i + 1] = back2; this.ev[i + 2] = availMax;
       this.ev[i + 3] = gotTot; this.ev[i + 4] = dd - shed; this.ev[i + 5] = shed;
+      this.ev[i + 6] = late;
       this.evW++;
     }
     return true;

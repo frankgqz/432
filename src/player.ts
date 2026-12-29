@@ -39,6 +39,11 @@ const engine = new Engine();
 document.addEventListener("visibilitychange", () => {
   engine.diagLog("vis", document.hidden ? 1 : 0, 0);
 });
+// bake markers in the diag line: a late spike while "bake 1.x" is up convicts
+// the pre-render worker (Frank 2026-12-28: the mid-song stall hunt)
+onBake((s) => {
+  engine.diagLog("bake", s.rendering ? 1 : 0, s.queued);
+});
 // live ring probe (verification only): window.__ring() -> { dropped, backlog }
 (window as unknown as Record<string, unknown>).__ring = () => engine.ringStats();
 
@@ -763,13 +768,13 @@ if (location.search.indexOf("debug") >= 0) {
         .join(" | ");
       const ev = s.events;
       const rows: string[] = [];
-      for (let i = 0; i + 6 < ev.length; i += 7) {
-        rows.push(`q${ev[i]} back=${ev[i + 1]} avail=${ev[i + 2]} got=${ev[i + 3]} drop=${ev[i + 4]} shed=${ev[i + 5]} late=${ev[i + 6]}`);
+      for (let i = 0; i + 7 < ev.length; i += 8) {
+        rows.push(`q${ev[i]} back=${ev[i + 1]} avail=${ev[i + 2]} got=${ev[i + 3]} drop=${ev[i + 4]} shed=${ev[i + 5]} late=${ev[i + 6]} work=${ev[i + 7]}`);
       }
       box.textContent = [
         `dropped=${s.dropped} backlog=${s.backlog} rate=${s.rate.toFixed(3)} pos=${s.pos.toFixed(1)}`,
         `diag: ${diag}`,
-        `ring(q back avail got drop shed late): late>4 = platform jank`,
+        `ring(q back avail got drop shed late work): late>30=jank; work spike=our math`,
         ...rows,
       ].join("\n");
     });

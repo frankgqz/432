@@ -47,9 +47,10 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     this.hf = null;
     // zero-alloc diag ring (Frank 2026-12-28: "some log of what is happening
     // to the buffer") - 96 events x [quantum, backlog, avail, got, drop, shed,
-    // lateMs]; lateMs > 4 marks a quantum the PLATFORM handed us late (an
-    // audio-thread deadline miss = the crackle family the ring can't see)
-    this.ev = new Int32Array(96 * 7);
+    // lateMs, workMs]; lateMs = gap between process() calls (>30 = platform
+    // jank, below that is the device's normal pull cadence), workMs = how
+    // long OUR math took (spike = the engine, flat = the platform)
+    this.ev = new Int32Array(96 * 8);
     this.evW = 0;
     this.q = 0;
     this.lastT = 0;
@@ -59,14 +60,14 @@ class RBPitchProcessor extends AudioWorkletProcessor {
       else if (e.data && e.data.reset) this.reset();
       else if (e.data === "stats") {
         // probe: did we drop frames (= the audio ran fast to catch up)?
-        // events = flat [q, backlog, avail, got, drop, shed, lateMs] groups,
+        // events = flat [q, backlog, avail, got, drop, shed, lateMs, workMs],
         // oldest first (Frank 2026-12-28: "a log of what is happening to the
         // buffer") - overflow drops and valve sheds are counted separately
         const cnt = Math.min(this.evW, 96);
         const events = [];
         for (let k = 0; k < cnt; k++) {
-          const i = ((this.evW - cnt + k) % 96) * 7;
-          for (let f = 0; f < 7; f++) events.push(this.ev[i + f]);
+          const i = ((this.evW - cnt + k) % 96) * 8;
+          for (let f = 0; f < 8; f++) events.push(this.ev[i + f]);
         }
         this.port.postMessage({
           stats: {
@@ -249,15 +250,18 @@ class RBPitchProcessor extends AudioWorkletProcessor {
     }
 
     this.popRing(out, out[0].length, chs);
-    // diag ring: interesting quanta + a 1.4s heartbeat, zero alloc
+    // diag ring: anomalous quanta + a 1.4s heartbeat, zero alloc. the self-
+    // log threshold is 30ms because 5-25 is the phone's normal pull cadence
+    // (logging it saturated the ring every 3.5s - Frank's logs 2026-12-28)
     this.q++;
     const dd = this.dropped - d0;
     const back2 = (this.ringW - this.ringR) & MASK;
-    if (dd > 0 || availMax > 4096 || late > 4 || this.q % 512 === 0) {
-      const i = (this.evW % 96) * 7;
+    const work = Date.now() - now;
+    if (dd > 0 || availMax > 4096 || late > 30 || this.q % 512 === 0) {
+      const i = (this.evW % 96) * 8;
       this.ev[i] = this.q; this.ev[i + 1] = back2; this.ev[i + 2] = availMax;
       this.ev[i + 3] = gotTot; this.ev[i + 4] = dd - shed; this.ev[i + 5] = shed;
-      this.ev[i + 6] = late;
+      this.ev[i + 6] = late; this.ev[i + 7] = work;
       this.evW++;
     }
     return true;

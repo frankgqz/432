@@ -310,6 +310,32 @@ export class Engine {
     this.decoding = null;
   }
 
+  // hot-swap the playing file at the same song position (Frank 2026-12-29:
+  // "when I change bpm up or down... the dot doesn't confirm it's playing a
+  // rendered file") - when the knob lands on a cell whose render exists,
+  // THAT file is what plays. fresh element + fresh source node (the
+  // per-track law: a src swap on an attached node can go silent on
+  // android), offset carried in song seconds, and the green dot then names
+  // what is actually playing. play = null plays the source itself (the
+  // 1.0 cell needs no render).
+  swapPlay(play: Blob | null, bakedAt = 1): void {
+    if (!this.el || !this.blob || this.crossing || !this.ctx) return;
+    const at = this.position;
+    const resume = this.playing;
+    this.detachEl();
+    this.attachEl();
+    // clear the worklet carry-over (same reason as load(): stale ring
+    // frames would pile onto the new source)
+    this.node?.port.postMessage({ reset: true });
+    this.objUrl = URL.createObjectURL(play ?? this.blob);
+    this.el!.src = this.objUrl;
+    this.offset = at;
+    this.bakedAt = bakedAt;
+    this.diagLog("swap", bakedAt, Math.round(at));
+    if (resume) this.play(); // re-seeks to offset / bakedAt and re-tunes
+    else this.applyTuning();
+  }
+
   // the crossfade (Frank 2026-12-23): stage the next song silently, then let
   // the two overlap xfade seconds. both ramps are SCHEDULED on the audio
   // thread - they survive a backgrounded tab, like the end fade.

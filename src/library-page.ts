@@ -320,7 +320,7 @@ function renderRows(): void {
               ${t.status === "shipped" || (t.progress || "").startsWith("failed") ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again (this device)">re-analyze</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-svotes="${esc(t.id)}" title="measure key, bpm and loudness again (the server, librosa)">re-analyze (server)</button>` : ""}
-              ${t.status === "shipped" && (t.renders ?? 0) < RENDER_GRID.length ? `<button class="badge" data-render="${esc(t.id)}" title="render every bpm cell (0.8-1.2) on the server - playback never stretches">render temporal</button>` : ""}
+              ${t.status === "shipped" && (t.renders ?? 0) < RENDER_GRID.length ? `<button class="badge" data-render="${esc(t.id)}" title="render every bpm cell (0.8-1.2) on the server - playback never stretches">bpm pre-render</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-undl="${esc(t.id)}" title="frees the space - the row stays and can be downloaded again">undownload</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rm="${esc(t.id)}" title="removes the row, the server file AND this device's copy">remove</button>

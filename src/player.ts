@@ -87,11 +87,17 @@ function applyMeta(i: number, got: Loaded): void {
 function paintDot(): void {
   const el = $("bakedot");
   const st = engine.playState;
+  const pct = Math.round(engine.playRate * 1000) / 10;
   el.classList.toggle("baked", st === "baked");
   el.classList.toggle("residual", st === "residual");
-  el.title = st === "baked" ? "pre-rendered tempo (played at 1.0)"
-    : st === "residual" ? `pre-render loaded, but stretching again (${Math.round(engine.playRate * 1000) / 10}% of it)`
-    : "original file (stretched live)";
+  // the dot verifies the FILE ACTUALLY PLAYING at paint time (Frank
+  // 2026-12-29: "possible to show rendered on pill, but dot doesn't
+  // confirm it's playing a rendered file") - and at 1.0 nothing is
+  // stretched, so the grey title must not claim otherwise
+  el.title = st === "baked" ? "playing a rendered file (no stretch)"
+    : st === "residual" ? `rendered file loaded, but stretching again (${pct}% of it)`
+    : Math.abs(engine.playRate - 1) < 1e-6 ? "original file (no stretch)"
+    : `original file (stretched live to ${pct}%)`;
 }
 
 // the 2nd dot (Frank 2026-12-28: "if the prerender for the next song is
@@ -287,6 +293,10 @@ let settleTimer = 0;
 // a bake so the next play is pristine (Frank: linger = re-bake)
 function scheduleCurrentBake(): void {
   window.clearTimeout(bakeTimer);
+  // the knob must land ON a file: take the settled cell into PLAYBACK too,
+  // not just the cache (Frank 2026-12-29: "the dot doesn't confirm it's
+  // playing a rendered file")
+  scheduleSwap();
   // linger 15s after the LAST knob move (Frank 2026-12-28: "still wait a
   // bit" while playing with bpm) - fiddling pushes the bake away, never near
   bakeTimer = window.setTimeout(() => {
@@ -306,7 +316,46 @@ function scheduleCurrentBake(): void {
   }, 15000);
 }
 
-// the crossfade walk (Frank 2026-12-23: "two songs overlapping by x
+// the knob must land ON a file (Frank 2026-12-29: "when I change bpm up or
+// down... the dot doesn't confirm it's playing a rendered file"). the
+// earlier build filled the CACHE on a knob move but never took the render
+// into PLAYBACK - the song stretched the old cell to the end while the
+// pill said "rendered". this swaps the settled cell INTO the playing
+// element at the same position, so the dot verifies what is actually
+// playing. debounced: rapid knob taps coalesce into one swap (each swap is
+// an element restart, and the render may need a fetch first).
+let swapTimer = 0;
+function scheduleSwap(): void {
+  window.clearTimeout(swapTimer);
+  swapTimer = window.setTimeout(() => {
+    const it = items[index];
+    const g = curGot;
+    if (!it || !g) return;
+    void swapToCell(it, g, wantRatio(g.bpm));
+  }, 700);
+}
+
+async function swapToCell(it: PlayItem, got: Loaded, ratio: number): Promise<void> {
+  // 1.0 needs no render - the SOURCE is the exact file (take it when a bake
+  // is loaded and stretching)
+  if (Math.abs(ratio - 1) < 1e-9) {
+    if (engine.playState !== "live") engine.swapPlay(null, 1);
+    return;
+  }
+  // already playing this very cell at 1.0 - nothing to prove or fix
+  if (engine.playState === "baked") return;
+  const bake = await resolveRender(it, got, ratio);
+  // the world may have moved while the file was in flight (song changed or
+  // the knob moved again - the newer timer owns the swap then)
+  if (items[index]?.name !== it.name) return;
+  if (Math.abs(wantRatio(got.bpm) - ratio) > 1e-9) return;
+  if (bake) engine.swapPlay(bake, ratio);
+  // no file anywhere: leave the stretch honest (grey/amber dot) and let
+  // the fallback fill the cell - the onBake hook re-runs this when the
+  // software render lands
+}
+
+// the crossfade walk (Frank 2026-12-23): "two songs overlapping by x
 // seconds"): the tail nears -> stage the next song's audio; the engine
 // starts the overlap on its own; here the walk simply moves.
 let armedIdx = -1;
@@ -668,6 +717,10 @@ export function initPlayer(): void {
     // a render landed (or a job queued/dropped) - the next-song dot may flip
     nextDotCache.clear();
     paintNextDot();
+    // a software render just landed: if the knob is parked on that cell
+    // right now, take it into PLAYBACK (Frank 2026-12-29) - the dot turns
+    // green because the rendered file is now what's playing
+    scheduleSwap();
   });
   if (bakeOn) persistStore();
   bakeChk.onchange = () => {

@@ -122,6 +122,10 @@ let plFilter: Set<string> | null = null;
 let quickTag: string | null = null;
 let quickTagAt = 0;
 let plCache: Array<{ name: string; owner: string; ids: string[] }> = [];
+// someone else's library view (Frank 2026-12-30): their rows + their tick
+// state, read only - the import dropdown lives ONLY here
+let visit: { user: string; tracks: Track[] } | null = null;
+let visitBackup: Track[] | null = null;
 function setView(view: "library" | "playlist"): void {
   const isLib = view === "library";
   $("pllist").hidden = isLib;
@@ -172,9 +176,48 @@ $("pllist").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest("[data-pl]") as HTMLElement | null;
   if (!b) return;
   const p = plCache[Number(b.dataset.pl)];
-  plFilter = new Set(p ? p.ids : []);
-  setView("library"); render(); // open the library for that playlist
+  // open THEIR library view (Frank 2026-12-30: "when in someone else's
+  // library view it should be obvious ... the 2nd down arrow for importing
+  // should only exist in someone else's library view")
+  void enterVisit(p);
 });
+
+// ---------- the visited library (read only) ----------
+async function enterVisit(p: { owner: string }): Promise<void> {
+  try {
+    const data = await api(`/api/view?user=${encodeURIComponent(p.owner || "")}`);
+    const tracks = (data.tracks || []) as Track[];
+    if (!visitBackup) visitBackup = state.tracks;
+    visit = { user: (data.visiting || p.owner || "").toLowerCase(), tracks };
+    state.tracks = tracks;
+    plFilter = null;
+    setView("library");
+    paintVisitBar();
+    render();
+  } catch { say("can't open that library"); }
+}
+function leaveVisit(): void {
+  if (visitBackup) state.tracks = visitBackup;
+  visitBackup = null;
+  visit = null;
+  const bar = document.getElementById("visitbar");
+  if (bar) bar.remove();
+  document.getElementById("rows")?.classList.remove("visiting");
+  setView("library");
+  render();
+}
+function paintVisitBar(): void {
+  const counts = $("counts");
+  let bar = document.getElementById("visitbar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "visitbar";
+    counts.parentElement!.insertBefore(bar, counts);
+  }
+  bar.innerHTML = `<span class="visitpill">viewing ${esc(visit ? visit.user : "")}'s library - read only</span>` +
+    `<button class="badge" data-leavevisit="1">back to my library</button>`;
+  $("rows").classList.add("visiting");
+}
 
 function visible(t: Track): boolean {
   if (plFilter && !plFilter.has(t.id)) return false;
@@ -455,15 +498,15 @@ function renderRows(): void {
           </div>
           <div class="tagrow">
             ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
-            <span class="menuwrap tagaddmenu">
-              <button class="badge caret" data-addmenu="${esc(t.id)}" title="add this song to my playlist">▾</button>
+            ${visit ? `<span class="menuwrap tagaddmenu">
+              <button class="badge caret" data-addmenu="${esc(t.id)}" title="add this song to my playlist">\u25be</button>
               <div class="menu">
                 <button class="badge" data-add="${esc(t.id)}" title="add this song to my playlist">add</button>
                 <button class="badge" data-addtags="${esc(t.id)}" title="add it and bring its tags into my vocabulary">add with tags</button>
                 <button class="badge" data-addbottom="${esc(t.id)}" title="add it at the end of my playlist">add to bottom</button>
                 <button class="badge" data-addrender="${esc(t.id)}" title="add it and pre-render the bpm cells">add and render</button>
               </div>
-            </span>
+            </span>` : ""}
           </div>
         </div>
       </div>
@@ -879,6 +922,8 @@ document.addEventListener("click", (e) => {
     if (t) { t.tags = t.tags.filter((x) => x !== tag); saveNow(t); renderRows(); }
     return;
   }
+  if (d.leavevisit !== undefined) { leaveVisit(); return; }
+  if (visit && d.want !== undefined) return; // their tick state is read only
   if (d.addmenu !== undefined) {
     const w = el.closest(".menuwrap") as HTMLElement | null;
     document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));

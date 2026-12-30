@@ -271,6 +271,10 @@ html, body {
    (Frank: "the +tag and the +<suggested> should fit all into the original
    size") */
 #rows .tagrow { display: flex; flex-wrap: wrap; align-items: center; }
+/* the visited library is OBVIOUS (Frank 2026-12-30) + its ticks are read only */
+#visitbar { display: flex; gap: 8px; align-items: center; margin: 2px 0 8px; }
+.visitpill { border: 1px solid #4a7fb5; background: rgba(74, 127, 181, 0.16); border-radius: 999px; padding: 3px 12px; font-size: 11px; white-space: nowrap; }
+#rows.visiting input[data-want] { pointer-events: none; opacity: 0.6; }
 .tagaddmenu { margin-left: auto; }
 .tagaddrow { display: flex; gap: 3px; }
 .tagaddrow .tagadd { flex: 1 1 0; min-width: 0; width: 100%; text-align: right; }

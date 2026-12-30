@@ -57,6 +57,8 @@ async function who(req, env) {
   return null;
 }
 
+// hidden rows: the hidden(user, id) table is made lazily, once per isolate
+let hiddenReady = false;
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -138,14 +140,27 @@ export default {
     if (!me) return json({ error: "unauthorized" }, 401);
 
     const db = env.DB;
+    // hidden rows: deleted from YOUR view while others' playlists still
+    // depend on them (Frank 2026-12-30: "stays in catalog main library, just
+    // doesn't exist in their view") - made once per isolate
+    if (!hiddenReady) {
+      try {
+        await db.exec("CREATE TABLE IF NOT EXISTS hidden (user TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (user, id))");
+        hiddenReady = true;
+      } catch { /* exists */ hiddenReady = true; }
+    }
     try {
       // ---------- the library ----------
       if (url.pathname === "/api/library" && req.method === "GET") {
+        // your library = shared rows + your imports + anything in your
+        // playlist (the shared catalog - never a copy), minus your hidden rows
         const tracks = await db.prepare(
           "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, " +
             "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders FROM tracks " +
-            (me.admin ? "" : "WHERE owner = '' OR owner = ?1 ") + "ORDER BY ord, added_at, name",
-        ).bind(...(me.admin ? [] : [me.email])).all();
+            "WHERE id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (" +
+            (me.admin ? "1=1" : "owner = '' OR owner = ?1 OR id IN (SELECT id FROM playlist WHERE user = ?1)") +
+            ") ORDER BY ord, added_at, name",
+        ).bind(me.email).all();
         const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();
         const purges = await db.prepare("SELECT name FROM purges").all();
         const pl = await db.prepare("SELECT id, wanted FROM playlist WHERE user = ?1").bind(me.email).all();
@@ -203,6 +218,21 @@ export default {
           return "";
         }
       };
+
+      // someone else's library view (Frank 2026-12-30): their rows (imports +
+      // shared + their playlist), their tick state, their hidden rows gone
+      if (url.pathname === "/api/view" && req.method === "GET") {
+        const who = String(url.searchParams.get("user") || "").toLowerCase();
+        if (!who) return json({ error: "user required" }, 400);
+        const rows = await db.prepare(
+          "SELECT t.id, t.name, t.tags, t.imported_url, t.orig_url, t.orig_title, t.requested, t.status, t.ord, t.secs, t.file, t.owner, t.bytes, t.progress, " +
+            "t.tuningCents, t.tuningConfidence, t.songKey, t.bpm, t.lufs, t.temporal, t.renders, " +
+            "COALESCE(p.wanted, 0) AS wanted FROM tracks t LEFT JOIN playlist p ON p.id = t.id AND p.user = ?1 " +
+            "WHERE t.id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (t.owner = '' OR t.owner = ?1 OR p.wanted = 1) " +
+            "ORDER BY t.ord, t.added_at, t.name",
+        ).bind(who).all();
+        return json({ visiting: who, tracks: rows.results });
+      }
 
       // upsert one row or a batch: {tracks:[...]} or {track:{...}}. the ticks
       // are per-user (the playlist table); row fields belong to the row's
@@ -414,7 +444,12 @@ export default {
           "SELECT COUNT(*) AS n FROM playlist WHERE id = ?1 AND user != ?2 AND wanted = 1",
         ).bind(id, me.email).first();
         if (Number((dep && dep.n) || 0) > 0) {
+          // gone from YOUR view, alive in main for the others (Frank
+          // 2026-12-30: "stays in catalog main library, just doesn't exist
+          // in their view")
           await db.prepare("DELETE FROM playlist WHERE id = ?1 AND user = ?2").bind(id, me.email).run();
+          await db.prepare("INSERT INTO hidden (user, id) VALUES (?1, ?2) ON CONFLICT(user, id) DO NOTHING")
+            .bind(me.email, id).run();
           return json({ deleted: 0, kept: 1, others: Number(dep.n) });
         }
         // the shelf file is named after the source AT DOWNLOAD time - purge by

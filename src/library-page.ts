@@ -2,6 +2,7 @@ import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
 import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, type PlayItem, type Loaded } from "./player";
+import { onBake, bakeCounts } from "./bake";
 // this page owns the rows, so it hands the player its LIVE list - the
 // queue then follows the checkboxes (Frank 2026-12-24)
 setQueueRefresher(() => playlistItems());
@@ -230,6 +231,19 @@ function renderChips(): void {
 // would wipe a DOM-only state mid-measure
 const voteBusy = new Map<string, "busy" | "done" | "fail">();
 
+// local bakes (this device) folded into the pill count - playing through a
+// playlist bakes renders the shelf count never sees (Frank 2026-12-30)
+const localRenders = new Map<string, number>();
+async function refreshLocalRenders(): Promise<void> {
+  try {
+    const m = await bakeCounts();
+    localRenders.clear();
+    for (const [k, v] of m) localRenders.set(k, v);
+    render();
+  } catch { /* ignore */ }
+}
+onBake(() => { void refreshLocalRenders(); });
+
 function badgeFor(t: Track): string {
   // the render phase is its own pill word (Frank 2026-12-29: "shipped (for
   // original), rendered, rendering, partial") - the row IS on the shelf
@@ -258,17 +272,18 @@ function badgeFor(t: Track): string {
     if (b === "fail") {
       return `<button class="badge shipped oops" title="could not measure - tap re-analyze to try again">failed</button>`;
     }
+    const fname = t.file || t.name + ".mp3";
+    const count = Math.max(t.renders ?? 0, localRenders.get(fname) ?? 0);
     return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="${
-      (t.renders ?? 0) >= RENDER_GRID.length
-        ? "in ubuntu - the original and every bpm render on the shelf"
-        : (t.renders ?? 0) > 0
-          ? `in ubuntu - the original plus ${t.renders} of ${RENDER_GRID.length} bpm renders`
-          : "in ubuntu - the original file only"
+      count >= RENDER_GRID.length
+        ? "the original and every bpm render (shelf or baked on this device)"
+        : count > 0
+          ? `the original plus ${count} of ${RENDER_GRID.length} bpm renders`
+          : "the original file only"
     }">${
       // Frank's pill words (2026-12-30): "shipped" (no other render) /
-      // "shipped N/4" (N bpm renders downloaded). "rendering N/4" is handled
-      // above while the lane is on it.
-      (t.renders ?? 0) > 0 ? `shipped ${t.renders}/${RENDER_GRID.length}` : "shipped"
+      // "shipped N/4" (N bpm renders). "rendering N/4" is handled above.
+      count > 0 ? `shipped ${count}/${RENDER_GRID.length}` : "shipped"
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)

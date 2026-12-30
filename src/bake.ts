@@ -122,6 +122,26 @@ const pending: Job[] = [];
 
 // what the playbar's "pre-rendering: ..." line shows (Frank 2026-12-28:
 // "some kind of indicator that it's baking the next song")
+// how many bakes this device holds per song - the pill counts shelf + baked
+// renders (Frank 2026-12-30: songs he played through "would have gotten
+// rendered", so they should read shipped N/4, not bare shipped)
+export async function bakeCounts(): Promise<Map<string, number>> {
+  try {
+    const db = await openDb();
+    const rows = await new Promise<Bake[]>((res) => {
+      const req = store(db, "readonly").getAll();
+      req.onsuccess = () => res(req.result as Bake[]);
+      req.onerror = () => res([]);
+    });
+    const m = new Map<string, number>();
+    for (const r of rows) {
+      if (r.version !== BAKE_VERSION) continue;
+      m.set(r.name, (m.get(r.name) ?? 0) + 1);
+    }
+    return m;
+  } catch { return new Map(); }
+}
+
 export interface BakeStatus { rendering: string | null; queued: number; }
 const listeners: Array<(s: BakeStatus) => void> = [];
 let renderingName: string | null = null;

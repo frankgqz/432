@@ -96,9 +96,12 @@ function paintDot(): void {
   const st = engine.playState;
   const preRenderLoaded = st !== "live"; // baked/residual = a pre-render is loaded
   const renderExists = (it.renders ?? 0) > 0;
+  // 1.00 = the source IS the right file (no render needed) -> green, even if
+  // renders exist (Frank 2026-12-30: "if the bpm is 100% this dot should be green")
+  const sourceExact = Math.abs(engine.playRate - 1) < 1e-6;
   const flash = swapPending; // orange flashing = a render is in flight for it
-  const green = !flash && (preRenderLoaded || !renderExists);
-  const orange = !flash && !green;
+  const green = !flash && (preRenderLoaded || sourceExact || !renderExists);
+  const orange = !flash && !green; // source stretched + a render exists but not loaded
   el.classList.toggle("baked", green);
   el.classList.toggle("residual", orange || flash);
   el.classList.toggle("pending", flash);

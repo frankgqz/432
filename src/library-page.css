@@ -38,7 +38,10 @@ input {
   border-radius: 999px;
   color: #ececf1;
   font: inherit;
-  padding: 5px 9px;
+  /* match the tag pills (Frank 2026-12-30: "the input boxes are bigger than
+     the pill boxes... make them a similar font/format") */
+  font-size: 12px;
+  padding: 4px 11px;
 }
 input:focus { outline: 1px solid #4a7fb5; }
 #q { flex: 1; min-width: 160px; }

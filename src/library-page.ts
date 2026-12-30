@@ -431,8 +431,14 @@ function renderRows(): void {
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
   const inq = state.tracks.filter((t) => t.status === "queued" && t.requested).length;
-  const outq = state.tracks.length - shipped - inq;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} in the download queue \u00b7 ${outq} not queued \u00b7 ${shipped} shipped (in ubuntu)`;
+  // Frank 2026-12-30: "69 songs, 0 downloading, 62 shipped, x bpm rendered
+  // (all), gb (how many gb space taking up in main)"
+  const renderedCells = state.tracks.reduce((s, t) => s + (t.renders ?? 0), 0)
+    + [...localRenders.values()].reduce((s, n) => s + n, 0);
+  const bytes = state.tracks.reduce((s, t) => s + (t.bytes || 0), 0);
+  const size = bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} GB`
+    : `${Math.round(bytes / 1048576)} MB`;
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} downloading \u00b7 ${shipped} shipped \u00b7 ${renderedCells} bpm rendered \u00b7 ${size}`;
 }
 
 function render(): void { renderChips(); renderRows(); renderBar(); }

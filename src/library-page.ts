@@ -112,7 +112,42 @@ async function api(path: string, init?: RequestInit): Promise<any> {
 }
 
 // ---------- rendering ----------
+// the library / playlist tabs (Frank 2026-12-30): two buttons replace the
+// header. "playlist" = everyone's saved playlists (owner underneath); click
+// one -> the library filtered to it. "library" = the full list.
+let plFilter: Set<string> | null = null;
+let plCache: Array<{ name: string; owner: string; ids: string[] }> = [];
+function setView(view: "library" | "playlist"): void {
+  const isLib = view === "library";
+  $("pllist").hidden = isLib;
+  $("rows").hidden = !isLib;
+  const lh = document.querySelector(".listhead");
+  if (lh) (lh as HTMLElement).hidden = !isLib;
+  $("tablib").classList.toggle("on", isLib);
+  $("tabpl").classList.toggle("on", !isLib);
+}
+async function renderPlList(): Promise<void> {
+  const el = $("pllist");
+  try {
+    const data = await api("/api/playlists/all");
+    plCache = (data.playlists || []) as Array<{ name: string; owner: string; ids: string[] }>;
+    el.innerHTML = plCache.length
+      ? plCache.map((p, i) => `<button class="plcard" data-pl="${i}"><span class="plname">${esc(p.name)}</span><span class="plowner">${esc(p.owner || "shared")}</span></button>`).join("")
+      : `<div class="hint">no saved playlists yet</div>`;
+  } catch { el.innerHTML = `<div class="hint">unlock to see playlists</div>`; }
+}
+$("tablib").addEventListener("click", () => { plFilter = null; setView("library"); render(); });
+$("tabpl").addEventListener("click", () => { setView("playlist"); void renderPlList(); });
+$("pllist").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("[data-pl]") as HTMLElement | null;
+  if (!b) return;
+  const p = plCache[Number(b.dataset.pl)];
+  plFilter = new Set(p ? p.ids : []);
+  setView("library"); render(); // open the library for that playlist
+});
+
 function visible(t: Track): boolean {
+  if (plFilter && !plFilter.has(t.id)) return false;
   if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.link)
     .toLowerCase().includes(state.q)) return false;
   const inc = [...state.filterTags.entries()].filter(([, v]) => v === 1).map(([k]) => k);

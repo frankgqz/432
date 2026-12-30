@@ -438,6 +438,17 @@ export default {
           name: r.name, ids: JSON.parse(r.ids || "[]"), savedAt: r.saved_at,
         })) });
       }
+      // every user's saved playlists - the playlist browser (Frank 2026-12-30:
+      // "everyone's playlist, with their name underneath")
+      if (url.pathname === "/api/playlists/all" && req.method === "GET") {
+        const rows = await db.prepare(
+          "SELECT name, ids, saved_at, user FROM saved ORDER BY saved_at DESC",
+        ).all();
+        return json({ playlists: rows.results.map((r) => ({
+          name: r.name, ids: JSON.parse(r.ids || "[]"), savedAt: r.saved_at,
+          owner: r.user || "",
+        })) });
+      }
       if (url.pathname === "/api/playlists" && req.method === "POST") {
         const body = await req.json();
         const name = String(body.name || "").trim();

@@ -23,6 +23,13 @@ h1 { font-size: 18px; margin: 0; letter-spacing: 0.02em; }
 .cap { font-size: 11px; color: #6b6b78; margin-bottom: 6px; }
 .hint { font-size: 11px; color: #6b6b78; }
 #counts { font-size: 11px; color: #6b6b78; }
+#libhead { display: flex; gap: 8px; }
+#libhead .tabbtn { flex: 1; text-align: center; opacity: .55; padding: 10px 14px; }
+#libhead .tabbtn.on { opacity: 1; border-color: #4a7fb5; color: #9fc0e0; }
+#pllist { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+#pllist .plcard { display: block; text-align: left; padding: 11px 16px; }
+#pllist .plname { font-weight: 600; display: block; }
+#pllist .plowner { font-size: 11px; color: #6b6b78; display: block; margin-top: 2px; }
 #status { font-size: 11px; color: #6b6b78; margin-left: auto; }
 
 input {

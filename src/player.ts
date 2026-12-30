@@ -701,8 +701,14 @@ export function initPlayer(): void {
     // chatter at the 12px line; overflow-anchor:none (css) kills the
     // scroll-anchoring feedback loop that made it oscillate at Hz
     const y = window.scrollY;
-    if (y > 12) app.classList.add("stuck");
-    else if (y < 4) app.classList.remove("stuck");
+    // the tuck changes the document height (Frank 2026-12-30: "scrolling
+    // down in global playlists get's some funny business") - on a short
+    // page the browser clamps scrollY when the header collapses, and the
+    // tuck fights the scroll. only tuck where the page can hold it.
+    const room = document.documentElement.scrollHeight - window.innerHeight;
+    const safe = room > 220 && y < room - 200;
+    if (safe && y > 12) app.classList.add("stuck");
+    else if (!safe || y < 4) app.classList.remove("stuck");
   };
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();

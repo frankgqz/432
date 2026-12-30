@@ -116,6 +116,11 @@ async function api(path: string, init?: RequestInit): Promise<any> {
 // header. "playlist" = everyone's saved playlists (owner underneath); click
 // one -> the library filtered to it. "library" = the full list.
 let plFilter: Set<string> | null = null;
+// the quick-tag split (Frank 2026-12-30: "after you tag, all the tag
+// buttons split into 2, where the right side is the tag u last typed") -
+// armed by a tag add, cleared by any other interaction
+let quickTag: string | null = null;
+let quickTagAt = 0;
 let plCache: Array<{ name: string; owner: string; ids: string[] }> = [];
 function setView(view: "library" | "playlist"): void {
   const isLib = view === "library";
@@ -444,7 +449,10 @@ function renderRows(): void {
           </div>
         </div>
         <div class="tags">
+          <div class="tagaddrow">
           <input class="tagadd" data-tagadd="${esc(t.id)}" placeholder="+ tag" list="taglist">
+          ${quickTag ? `<button class="tagquick" data-quicktag="${esc(t.id)}" title="add '${esc(quickTag)}' to this song">+ ${esc(quickTag)}</button>` : ""}
+          </div>
           <div class="tagrow">
             ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
           </div>
@@ -837,6 +845,13 @@ function moveTo(t: Track, to: number): void {
 // ---------- events ----------
 document.addEventListener("click", (e) => {
   const el = e.target as HTMLElement;
+  // the split collapses when any other action/button/playing/UI
+  // interaction is used (Frank 2026-12-30) - the arming gesture's own
+  // click-away is absorbed by the timestamp
+  if (quickTag && !el.closest("[data-quicktag]") && performance.now() - quickTagAt > 500) {
+    quickTag = null;
+    renderRows();
+  }
   if (!el.closest(".menuwrap")) {
     document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
   }
@@ -853,6 +868,18 @@ document.addEventListener("click", (e) => {
     const [id, tag] = d.untag.split("|");
     const t = trackBy(id);
     if (t) { t.tags = t.tags.filter((x) => x !== tag); saveNow(t); renderRows(); }
+    return;
+  }
+  if (d.quicktag !== undefined) {
+    // one tap = the last tag on another song (Frank 2026-12-30: "on any
+    // other song u can add that tag") - the split stays armed while you
+    // keep painting
+    const t = trackBy(d.quicktag);
+    if (t && quickTag) {
+      quickTagAt = performance.now();
+      if (!t.tags.includes(quickTag)) { t.tags.push(quickTag); saveNow(t); }
+      renderRows();
+    }
     return;
   }
   // chip taps resolve through closest() (Frank 2026-12-27: "3 states one is
@@ -1104,10 +1131,27 @@ document.addEventListener("keydown", (e) => {
 });
 
 // a pill tag: type + enter (or click away) adds it; the x removes it
+// the whole filtered set into/out of my playlist (Frank 2026-12-30: "a +all
+// to playlist, or - all to playlist ... in the same row as the search")
+$("addall").onclick = () => bulkWant(true);
+$("delall").onclick = () => bulkWant(false);
+function bulkWant(on: boolean): void {
+  const rows = state.tracks.filter(visible);
+  let n = 0;
+  for (const t of rows) if (t.wanted !== on) { t.wanted = on; n++; }
+  if (!n) { say(on ? "everything shown is already in" : "none of the shown songs are in"); return; }
+  void api("/api/library", { method: "POST", body: JSON.stringify({ tracks: rows }) })
+    .then(() => { say(on ? `${n} songs ticked into the playlist` : `${n} songs taken out`); render(); })
+    .catch(() => say("save failed"));
+}
+
 function addTagTo(id: string, raw: string, el: HTMLInputElement): void {
   const t = trackBy(id);
   const tag = raw.trim().toLowerCase().replace(/,/g, "");
   if (!t || !tag) return;
+  // arm the split (the timestamp absorbs the same gesture's click-away)
+  quickTag = tag;
+  quickTagAt = performance.now();
   if (!t.tags.includes(tag)) t.tags.push(tag);
   if (!state.vocab.includes(tag)) {
     state.vocab.push(tag);

@@ -51,7 +51,7 @@ input:focus { outline: 1px solid #4a7fb5; }
 #q { flex: 1 1 0; min-width: 84px; }
 /* the search row's buttons: labels right, compact (Frank 2026-12-30:
    "[+ all] [- all] right aligned text fit into the same line") */
-#vocabsec .row .step { text-align: right; padding: 5px 8px; font-size: 11px; white-space: nowrap; }
+#vocabsec .row .step { width: auto; height: auto; text-align: right; padding: 5px 8px; font-size: 11px; white-space: nowrap; }
 
 button {
   background: #131318;

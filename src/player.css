@@ -17,7 +17,8 @@
   /* the horizontal bar (Frank: "full width, minimal height") */
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  /* a few more px under the header (Frank 2026-12-30) */
+  gap: 14px;
 }
 
 #bar-row {
@@ -51,6 +52,37 @@
 /* the extras are a top-of-page affair: the bar alone when scrolled */
 #app.stuck #extras {
   display: none;
+}
+
+/* the arrow tray (Frank 2026-12-30): "a arrow tray thing sticking at the
+   bottom, that when clicked slides out the rest of the options" - a little
+   handle hanging off the chrome block's bottom edge; it rides #app (sticky
+   = positioned) so it hugs the bar's edge when tucked and the panel's
+   edge when open */
+.tray {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  transform: translateX(-50%);
+  z-index: 21;
+  padding: 1px 14px 3px;
+  font-size: 11px;
+  line-height: 1;
+  background: #131318;
+  border: 1px solid #2a2a33;
+  border-radius: 0 0 999px 999px;
+  color: rgba(244, 244, 246, 0.52);
+  cursor: pointer;
+}
+#app.stuck .tray { display: inline-flex; }
+#app.stuck.tray-open #extras {
+  display: flex;
+  animation: traySlide 0.22s ease;
+}
+@keyframes traySlide {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: none; }
 }
 
 #keyName {

@@ -699,6 +699,16 @@ export function initPlayer(): void {
   };
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
+  // the arrow tray (Frank 2026-12-30): "a arrow tray thing sticking at the
+  // bottom, that when clicked slides out the rest of the options"
+  const traybtn = document.getElementById("traybtn");
+  if (traybtn) traybtn.addEventListener("click", () => {
+    const app = document.getElementById("app");
+    if (!app) return;
+    const open = app.classList.toggle("tray-open");
+    traybtn.textContent = open ? "\u25b4" : "\u25be";
+    traybtn.setAttribute("aria-expanded", String(open));
+  });
   // the first touch unlocks the audio path (android background playback)
   const warm = () => {
     void engine.unlock();

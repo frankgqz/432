@@ -201,6 +201,11 @@ function virtTags(t: Track): string[] {
   // "~unshipped" removed (Frank 2026-12-28: "remove unshipped tag") - only
   // the positive status stays
   const out: string[] = t.status === "shipped" ? ["~shipped"] : [];
+  // "rendered" = every bpm cell exists (shelf or baked here) - the same
+  // N/4 count the pill reads (Frank 2026-12-30)
+  const fname = t.file || t.name + ".mp3";
+  const cells = Math.max(t.renders ?? 0, localRenders.get(fname) ?? 0);
+  if (cells >= RENDER_GRID.length) out.push("~rendered");
   if (t.wanted) out.push("~playlist");
   const k = (t.key || "").trim();
   if (k && k !== "-") {
@@ -224,6 +229,7 @@ const BPM_RANGES: Array<[string, string]> = [
 const COMPUTED: Array<[string, string]> = [
   ["~playlist", "playlist"],
   ["~shipped", "shipped"],
+  ["~rendered", "rendered"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
   ["~bpm", "bpm"],

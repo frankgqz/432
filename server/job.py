@@ -229,6 +229,26 @@ def main(payload):
     os.makedirs(work, exist_ok=True)
     print("-> " + str(t.get("name", ""))[:60], flush=True)
 
+    # render-only pass (Frank 2026-12-29: "an option in dropdown to render
+    # the temporal ones") - the shelf master already exists; produce its
+    # bpm cells and nothing else. no download, no convert, no analyze.
+    if payload.get("render_only"):
+        master = os.path.join(SHELF, str(t.get("file") or ""))
+        if not t.get("file") or not os.path.isfile(master):
+            raise RuntimeError("no shelf file to render")
+        clear_renders(master)
+        t["renders"] = 0
+        report()
+
+        def stamp(n):
+            t["renders"] = n
+            report()
+        t["renders"] = render_grid(master, progress, stamp)
+        t["progress"] = ""
+        report()
+        print("rendered: %d cells" % t["renders"], flush=True)
+        return
+
     # 1. the audio, raw - through the home-exit straw when it answers
     #    (Frank 2026-12-24: youtube's bot wall trusts home ips), direct
     #    as the graceful fallback when the pipe is down

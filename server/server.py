@@ -154,7 +154,12 @@ class Shelf(BaseHTTPRequestHandler):
             or bool(re.match(r"^[A-Za-z0-9_-]{11}$", link))
         # id required: the job reports back to the row it belongs to - a
         # headless kick without one mints junk rows per progress report
-        if not (t.get("name") and link and ok and t.get("id")):
+        if payload.get("render_only"):
+            # render-only (Frank 2026-12-29): nothing is downloaded - the
+            # shelf master is the input, so it must exist instead
+            if not (t.get("name") and t.get("id") and t.get("file")):
+                return self._send(400, b"bad track")
+        elif not (t.get("name") and link and ok and t.get("id")):
             return self._send(400, b"bad track")
         # run detached: the job reports its own progress to the library api
         log = open("/app/job.log", "a")

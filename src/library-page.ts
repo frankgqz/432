@@ -320,6 +320,7 @@ function renderRows(): void {
               ${t.status === "shipped" || (t.progress || "").startsWith("failed") ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again (this device)">re-analyze</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-svotes="${esc(t.id)}" title="measure key, bpm and loudness again (the server, librosa)">re-analyze (server)</button>` : ""}
+              ${t.status === "shipped" && (t.renders ?? 0) < RENDER_GRID.length ? `<button class="badge" data-render="${esc(t.id)}" title="render every bpm cell (0.8-1.2) on the server - playback never stretches">render temporal</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-undl="${esc(t.id)}" title="frees the space - the row stays and can be downloaded again">undownload</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rm="${esc(t.id)}" title="removes the row, the server file AND this device's copy">remove</button>
@@ -623,7 +624,9 @@ function inFlight(): boolean {
   // no % yet") - the badge froze before the percent ever landed
   return Date.now() < expectUntil || state.tracks.some((t) => {
     const p = t.progress || "";
-    return p.startsWith("downloading") || p === "converting" || p === "uploading";
+    // "rendering k/N" is a live lane phase too (Frank 2026-12-29) - without
+    // it the poller stopped mid-render and the pill froze
+    return p.startsWith("downloading") || p === "converting" || p === "uploading" || p.startsWith("rendering");
   });
 }
 
@@ -648,6 +651,10 @@ async function pollTick(): Promise<void> {
         old.key = fresh.key;
         old.bpm = fresh.bpm;
         old.lufs = fresh.lufs;
+        // the cell count is what the pill reads - it must follow the lane
+        // or the row stays "rendering" forever (Frank 2026-12-29)
+        old.renders = fresh.renders;
+        old.temporal = fresh.temporal;
       } else {
         state.tracks.push(fresh);
       }
@@ -833,6 +840,20 @@ document.addEventListener("click", (e) => {
   if (d.svotes !== undefined) {
     const t = trackBy(d.svotes);
     if (t) void reanalyzeServer(t);
+    return;
+  }
+  if (d.render !== undefined) {
+    // render temporal (Frank 2026-12-29: "an option in dropdown to render
+    // the temporal ones") - the shelf master is already there, so the lane
+    // only produces the bpm cells. the flag rides along so a future
+    // redownload re-renders too.
+    const t = trackBy(d.render);
+    if (t && t.status === "shipped" && !t.progress) {
+      t.temporal = 1;
+      void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, render: true }) })
+        .then(() => { say("rendering the bpm cells on the server"); startPolling(); render(); })
+        .catch(() => say("render request failed"));
+    }
     return;
   }
   if (d.undl !== undefined) {

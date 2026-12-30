@@ -331,6 +331,10 @@ export default {
           // redownload, retry or a url swap may move download state or kick
           // a job - a rename/tag/tick/reorder save never starts a download
           // (Frank 2026-12-26: "why do some songs after download redownload")
+          // render-only kick (Frank 2026-12-29: "an option in dropdown to
+          // render the temporal ones") - the shelf master already exists:
+          // produce its bpm cells, never re-download
+          const willRender = body.render === true && t.status === "shipped" && !t.progress && !!t.file;
           const willKick = body.kick === true && t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
           if (willKick) {
             const official = await officialTitle(String(t.link || t.origUrl || t.url || ""));
@@ -368,8 +372,8 @@ export default {
           // the download door: a fresh request (progress empty) goes straight
           // to the shelf's import job - no waiting for any tick (Frank
           // 2026-12-22: "when I click download, it directly downloads")
-          if (willKick) {
-            kicked.push({ ...t, id });
+          if (willKick || willRender) {
+            kicked.push({ ...t, id, renderOnly: willRender });
           }
         }
         if (kicked.length) {
@@ -380,7 +384,11 @@ export default {
                 Authorization: "Bearer " + (env.SHELF_TOKEN || ""),
                 "content-type": "application/json",
               },
-              body: JSON.stringify({ track: t, token: env.LIBRARY_TOKEN || "" }),
+              body: JSON.stringify({
+                track: t,
+                token: env.LIBRARY_TOKEN || "",
+                render_only: t.renderOnly === true,
+              }),
             }).catch(() => {}),
           )));
         }

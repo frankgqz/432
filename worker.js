@@ -225,13 +225,40 @@ export default {
         const who = String(url.searchParams.get("user") || "").toLowerCase();
         if (!who) return json({ error: "user required" }, 400);
         const rows = await db.prepare(
-          "SELECT t.id, t.name, t.tags, t.imported_url, t.orig_url, t.orig_title, t.requested, t.status, t.ord, t.secs, t.file, t.owner, t.bytes, t.progress, " +
-            "t.tuningCents, t.tuningConfidence, t.songKey, t.bpm, t.lufs, t.temporal, t.renders, " +
-            "COALESCE(p.wanted, 0) AS wanted FROM tracks t LEFT JOIN playlist p ON p.id = t.id AND p.user = ?1 " +
+          "SELECT t.*, COALESCE(p.wanted, 0) AS wanted FROM tracks t LEFT JOIN playlist p ON p.id = t.id AND p.user = ?1 " +
             "WHERE t.id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (t.owner = '' OR t.owner = ?1 OR p.wanted = 1) " +
             "ORDER BY t.ord, t.added_at, t.name",
         ).bind(who).all();
-        return json({ visiting: who, tracks: rows.results });
+        // the same row shape /api/library hands the page (tags parsed,
+        // the client's field names)
+        return json({
+          visiting: who,
+          tracks: rows.results.map((r) => ({
+            id: String(r.id),
+            name: r.name,
+            tags: JSON.parse(r.tags || "[]"),
+            url: r.imported_url || "",
+            link: r.orig_url || r.imported_url || "",
+            origUrl: r.orig_url || "",
+            origTitle: r.orig_title || "",
+            wanted: !!r.wanted,
+            requested: !!r.requested,
+            status: r.status,
+            ord: r.ord || 0,
+            secs: r.secs || 0,
+            file: r.file || "",
+            owner: r.owner || "",
+            bytes: r.bytes || 0,
+            progress: r.progress || "",
+            tuningCents: r.tuningCents ?? null,
+            tuningConfidence: r.tuningConfidence ?? null,
+            key: r.songKey ?? null,
+            bpm: r.bpm ?? null,
+            lufs: r.lufs ?? null,
+            temporal: r.temporal || 0,
+            renders: r.renders || 0,
+          })),
+        });
       }
 
       // upsert one row or a batch: {tracks:[...]} or {track:{...}}. the ticks

@@ -299,7 +299,10 @@ async function refreshLocalRenders(): Promise<void> {
     render();
   } catch { /* ignore */ }
 }
-onBake(() => { void refreshLocalRenders(); });
+// the song currently being pre-rendered on-device (Frank 2026-12-30: the
+// pre-render should light the library pill too, not leave it "shipped")
+let bakeRendering: string | null = null;
+onBake((s) => { bakeRendering = s.rendering; void refreshLocalRenders(); });
 
 function badgeFor(t: Track): string {
   // the render phase is its own pill word (Frank 2026-12-29: "shipped (for
@@ -331,6 +334,11 @@ function badgeFor(t: Track): string {
     }
     const fname = t.file || t.name + ".mp3";
     const count = Math.max(t.renders ?? 0, localRenders.get(fname) ?? 0);
+    // the on-device pre-render lights the pill too (Frank 2026-12-30) - while
+    // this song bakes its bpm cell, show "rendering N/4", not "shipped"
+    if (bakeRendering === fname) {
+      return `<button class="badge shipped busy" title="pre-rendering: baking the bpm cell on this device">${count > 0 ? `rendering ${count}/${RENDER_GRID.length}` : "rendering"}</button>`;
+    }
     return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="${
       count >= RENDER_GRID.length
         ? "the original and every bpm render (shelf or baked on this device)"

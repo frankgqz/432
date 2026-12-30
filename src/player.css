@@ -87,6 +87,15 @@
 #bakedot.residual {
   background: #e0a33e;
 }
+/* flashing = active (Frank's dot language 2026-12-28: "a dot, flashing
+   dot, orange dot etc.") - a render for the CURRENT bpm is in flight and
+   swaps into playback when it lands. a solid dot = no better file coming. */
+#bakedot.pending {
+  animation: dotflash 1s ease-in-out infinite;
+}
+@keyframes dotflash {
+  50% { opacity: 0.2; }
+}
 
 /* the 2nd dot (Frank 2026-12-28: "if the prerender for the next song is
    done show a 2nd green dot") - green = the NEXT song will play clean
@@ -101,6 +110,7 @@
 }
 #nextdot.ready { display: block; background: #5fd39a; }
 #nextdot.wait { display: block; background: var(--dim); }
+#nextdot.partial { display: block; background: #e0a33e; }
 
 /* the pre-render queue line (Frank 2026-12-28: "some kind of indicator
    that it's baking the next song") - dim, one line, gone when idle.

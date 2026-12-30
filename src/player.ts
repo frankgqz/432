@@ -90,21 +90,30 @@ function paintDot(): void {
   const pct = Math.round(engine.playRate * 1000) / 10;
   el.classList.toggle("baked", st === "baked");
   el.classList.toggle("residual", st === "residual");
+  // flashing = a render for the CURRENT bpm is in flight (Frank's dot
+  // language: flashing = active) - it swaps into playback the moment it
+  // lands. solid = no better file is coming right now.
+  el.classList.toggle("pending", swapPending);
   // the dot verifies the FILE ACTUALLY PLAYING at paint time (Frank
   // 2026-12-29: "possible to show rendered on pill, but dot doesn't
   // confirm it's playing a rendered file") - and at 1.0 nothing is
   // stretched, so the grey title must not claim otherwise
-  el.title = st === "baked" ? "playing a rendered file (no stretch)"
+  el.title = swapPending ? `render for ${pct}% loading - swaps into playback when it lands`
+    : st === "baked" ? "playing a rendered file (no stretch)"
     : st === "residual" ? `rendered file loaded, but stretching again (${pct}% of it)`
     : Math.abs(engine.playRate - 1) < 1e-6 ? "original file (no stretch)"
     : `original file (stretched live to ${pct}%)`;
 }
 
 // the 2nd dot (Frank 2026-12-28: "if the prerender for the next song is
-// done show a 2nd green dot"): green = the NEXT song will play clean at
-// its cell (its pre-render is in the store - or the cell needs no shift
-// at all), grey = it would stretch again. hidden when pre-render is off.
-// the cache keeps the per-tick refresh cheap; the bake queue clears it.
+// done show a 2nd green dot") - it now answers BOTH questions about the
+// NEXT song (Frank 2026-12-29: "also have the 2nd dot to show to the next
+// song if it's bpm rendered or not"): green = it plays clean (bpm renders
+// complete, or its cell is pre-rendered locally, or no shift needed),
+// amber = partial bpm renders, grey = not rendered. shelf truth is read
+// from the row's count (file truth, stamped per cell) - a status probe
+// never fetches. the cache keeps the per-tick refresh cheap; the bake
+// queue clears it.
 const nextDotCache = new Map<string, boolean>();
 let nextDotGen = 0;
 function paintNextDot(): void {
@@ -113,25 +122,36 @@ function paintNextDot(): void {
   const put = (cls: string, tip: string): void => {
     if (gen === nextDotGen) { el.className = cls; el.title = tip; }
   };
-  if (!bakeOn || index < 0 || !items.length) return put("", "");
+  if (index < 0 || !items.length) return put("", "");
   const nxt = items[(index + 1) % items.length];
+  if (!nxt) return put("", "");
+  const n = nxt.renders ?? 0;
+  // shelf truth first - metadata only, never a fetch (Frank 2026-12-25)
+  if (n >= RENDER_GRID.length) return put("ready", "next song: bpm rendered (plays clean at any bpm)");
   // an uncached next song can never be pre-rendered without a fetch, and
-  // fetching on a hint is forbidden (Frank 2026-12-25) - it would stretch
-  if (!nxt) return put("wait", "next song: not pre-rendered");
-  // shelf renders make any cell clean on arrival (the play path fetches the
-  // cell) - the dot only reads the row's count, it never fetches
-  if ((nxt.renders ?? 0) >= RENDER_GRID.length) return put("ready", "next song: all bpm renders ready (plays clean)");
-  if (!nxt.cached?.()) return put("wait", "next song: not pre-rendered");
+  // fetching on a hint is forbidden (Frank 2026-12-25) - only the shelf
+  // count can speak for it
+  if (!nxt.cached?.()) {
+    return put(n > 0 ? "partial" : "wait",
+      n > 0 ? `next song: ${n} of ${RENDER_GRID.length} bpm renders on the shelf`
+            : "next song: not bpm rendered (will stretch until filled)");
+  }
   void nxt.load().then((got) => {
     const ratio = wantRatio(got.bpm);
     // the 1.00 cell needs no pre-render at all - the original plays untouched
     if (Math.abs(ratio - 1) < 1e-9) return put("ready", "next song: no shift needed");
     const key = `${nxt.name}|${ratio}|${got.blob.size}`;
+    const finish = (baked: boolean): void => {
+      if (baked) return put("ready", "next song: pre-rendered (plays clean)");
+      put(n > 0 ? "partial" : "wait",
+        n > 0 ? `next song: ${n} of ${RENDER_GRID.length} bpm renders - some bpm still stretch`
+              : "next song: not bpm rendered (will stretch until filled)");
+    };
     const hit = nextDotCache.get(key);
-    if (hit !== undefined) return put(hit ? "ready" : "wait", hit ? "next song: pre-rendered (plays clean)" : "next song: not pre-rendered");
+    if (hit !== undefined) return finish(hit);
     return getBake(nxt.name, ratio, got.blob.size).then((b) => {
       nextDotCache.set(key, !!b);
-      put(b ? "ready" : "wait", b ? "next song: pre-rendered (plays clean)" : "next song: not pre-rendered");
+      finish(!!b);
     });
   }).catch(() => put("", ""));
 }
@@ -325,34 +345,55 @@ function scheduleCurrentBake(): void {
 // playing. debounced: rapid knob taps coalesce into one swap (each swap is
 // an element restart, and the render may need a fetch first).
 let swapTimer = 0;
+let swapGen = 0;
+let swapPending = false;
 function scheduleSwap(): void {
+  const gen = ++swapGen;
+  // flashing = active (Frank's dot language): the render for THIS bpm is
+  // in flight and swaps into playback when it lands - a solid dot means no
+  // better file is coming right now
+  swapPending = true;
+  paintDot();
   window.clearTimeout(swapTimer);
   swapTimer = window.setTimeout(() => {
     const it = items[index];
     const g = curGot;
-    if (!it || !g) return;
-    void swapToCell(it, g, wantRatio(g.bpm));
-  }, 700);
+    if (!it || !g) {
+      if (gen === swapGen) { swapPending = false; paintDot(); }
+      return;
+    }
+    void swapToCell(it, g, gen);
+  }, 300); // rapid knob taps coalesce - one swap after the last tap
 }
 
-async function swapToCell(it: PlayItem, got: Loaded, ratio: number): Promise<void> {
+async function swapToCell(it: PlayItem, got: Loaded, gen: number): Promise<void> {
+  const done = (): void => {
+    if (gen !== swapGen) return; // a newer knob move owns the dot now
+    swapPending = false;
+    paintDot();
+  };
+  // the target is the tempo ACTUALLY set - the cell whose file plays at
+  // rate 1.0 (wantRatio would fight a mid-song knob move while the mix
+  // matcher is on)
+  const ratio = snap10(engine.tempo);
   // 1.0 needs no render - the SOURCE is the exact file (take it when a bake
   // is loaded and stretching)
   if (Math.abs(ratio - 1) < 1e-9) {
     if (engine.playState !== "live") engine.swapPlay(null, 1);
-    return;
+    return done();
   }
   // already playing this very cell at 1.0 - nothing to prove or fix
-  if (engine.playState === "baked") return;
+  if (engine.playState === "baked") return done();
   const bake = await resolveRender(it, got, ratio);
   // the world may have moved while the file was in flight (song changed or
   // the knob moved again - the newer timer owns the swap then)
-  if (items[index]?.name !== it.name) return;
-  if (Math.abs(wantRatio(got.bpm) - ratio) > 1e-9) return;
+  if (items[index]?.name !== it.name) return done();
+  if (Math.abs(snap10(engine.tempo) - ratio) > 1e-9) return done();
   if (bake) engine.swapPlay(bake, ratio);
-  // no file anywhere: leave the stretch honest (grey/amber dot) and let
-  // the fallback fill the cell - the onBake hook re-runs this when the
+  // no file anywhere: leave the stretch honest (solid grey/amber dot) and
+  // let the fallback fill the cell - the onBake hook re-runs this when the
   // software render lands
+  done();
 }
 
 // the crossfade walk (Frank 2026-12-23): "two songs overlapping by x

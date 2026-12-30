@@ -111,6 +111,7 @@
 #nextdot.ready { display: block; background: #5fd39a; }
 #nextdot.wait { display: block; background: var(--dim); }
 #nextdot.partial { display: block; background: #e0a33e; }
+#nextdot.pending { animation: dotflash 1s ease-in-out infinite; }
 
 /* the pre-render queue line (Frank 2026-12-28: "some kind of indicator
    that it's baking the next song") - dim, one line, gone when idle.

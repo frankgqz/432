@@ -45,8 +45,11 @@ document.addEventListener("visibilitychange", () => {
 });
 // bake markers in the diag line: a late spike while "bake 1.x" is up convicts
 // the pre-render worker (Frank 2026-12-28: the mid-song stall hunt)
+let bakeRendering: string | null = null;
 onBake((s) => {
   engine.diagLog("bake", s.rendering ? 1 : 0, s.queued);
+  bakeRendering = s.rendering; // the 2nd dot's "orange flashing = in flight"
+  paintNextDot();
 });
 // live ring probe (verification only): window.__ring() -> { dropped, backlog }
 (window as unknown as Record<string, unknown>).__ring = () => engine.ringStats();
@@ -78,42 +81,34 @@ function applyMeta(i: number, got: Loaded): void {
   setMedia();
 }
 
-// the bake dot (Frank 2026-12-28): green only when the playing file is a
-// pre-render AND actually running at rate 1.0 ("when I shift bpm up and down
-// the green light stays on, it doesn't check if it's actually green") -
-// amber = a bake is loaded but the knob moved off its cell, so the element
-// stretches again; grey = the original plays live-stretched. repaints on
-// every engine tune (engine.onTune), not just at load.
+// the first dot (Frank 2026-12-30): what FILE you're hearing for the playing
+// song. green = the original (source, no pre-render exists) OR a pre-render
+// that's loaded; orange = a pre-render exists on the shelf but you're hearing
+// the source (not loaded); orange flashing = a render is in flight for it.
 function paintDot(): void {
   const el = $("bakedot");
+  const it = index >= 0 ? items[index] : null;
+  if (!it) { el.className = ""; el.title = ""; return; }
   const st = engine.playState;
-  const pct = Math.round(engine.playRate * 1000) / 10;
-  el.classList.toggle("baked", st === "baked");
-  el.classList.toggle("residual", st === "residual");
-  // flashing = a render for the CURRENT bpm is in flight (Frank's dot
-  // language: flashing = active) - it swaps into playback the moment it
-  // lands. solid = no better file is coming right now.
-  el.classList.toggle("pending", swapPending);
-  // the dot verifies the FILE ACTUALLY PLAYING at paint time (Frank
-  // 2026-12-29: "possible to show rendered on pill, but dot doesn't
-  // confirm it's playing a rendered file") - and at 1.0 nothing is
-  // stretched, so the grey title must not claim otherwise
-  el.title = swapPending ? `render for ${pct}% loading - swaps into playback when it lands`
-    : st === "baked" ? "playing a rendered file (no stretch)"
-    : st === "residual" ? `rendered file loaded, but stretching again (${pct}% of it)`
-    : Math.abs(engine.playRate - 1) < 1e-6 ? "original file (no stretch)"
-    : `original file (stretched live to ${pct}%)`;
+  const preRenderLoaded = st !== "live"; // baked/residual = a pre-render is loaded
+  const renderExists = (it.renders ?? 0) > 0;
+  const flash = swapPending; // orange flashing = a render is in flight for it
+  const green = !flash && (preRenderLoaded || !renderExists);
+  const orange = !flash && !green;
+  el.classList.toggle("baked", green);
+  el.classList.toggle("residual", orange || flash);
+  el.classList.toggle("pending", flash);
+  el.title = flash ? "a render is in flight for this song"
+    : preRenderLoaded ? "playing a pre-render (loaded)"
+    : renderExists ? "a pre-render exists but not loaded (hearing the source)"
+    : "playing the original (no pre-render exists)";
 }
 
-// the 2nd dot (Frank 2026-12-28: "if the prerender for the next song is
-// done show a 2nd green dot") - it now answers BOTH questions about the
-// NEXT song (Frank 2026-12-29: "also have the 2nd dot to show to the next
-// song if it's bpm rendered or not"): green = it plays clean (bpm renders
-// complete, or its cell is pre-rendered locally, or no shift needed),
-// amber = partial bpm renders, grey = not rendered. shelf truth is read
-// from the row's count (file truth, stamped per cell) - a status probe
-// never fetches. the cache keeps the per-tick refresh cheap; the bake
-// queue clears it.
+// the 2nd dot (Frank 2026-12-30): the NEXT song's pre-render readiness.
+// green = render ready (hot-swaps in at the crossfade); green flashing = the
+// next song is downloading; grey = no render exists; orange flashing = a
+// render is in flight; hidden = nothing queued behind. shelf truth is read
+// from the row's count (file truth) - a status probe never fetches.
 const nextDotCache = new Map<string, boolean>();
 let nextDotGen = 0;
 function paintNextDot(): void {
@@ -124,28 +119,22 @@ function paintNextDot(): void {
   };
   if (index < 0 || !items.length) return put("", "");
   const nxt = items[(index + 1) % items.length];
-  if (!nxt) return put("", "");
+  if (!nxt) return put("", ""); // hidden = nothing queued behind
   const n = nxt.renders ?? 0;
-  // shelf truth first - metadata only, never a fetch (Frank 2026-12-25)
-  if (n >= RENDER_GRID.length) return put("ready", "next song: bpm rendered (plays clean at any bpm)");
-  // an uncached next song can never be pre-rendered without a fetch, and
-  // fetching on a hint is forbidden (Frank 2026-12-25) - only the shelf
-  // count can speak for it
-  if (!nxt.cached?.()) {
-    return put(n > 0 ? "partial" : "wait",
-      n > 0 ? `next song: ${n} of ${RENDER_GRID.length} bpm renders on the shelf`
-            : "next song: not bpm rendered (will stretch until filled)");
-  }
+  // orange flashing = the next song's render is in flight (the bake queue)
+  if (bakeRendering === nxt.name) return put("partial pending", "next song: a render is in flight");
+  // shelf truth first - metadata only, never a fetch
+  if (n >= RENDER_GRID.length) return put("ready", "next song: bpm rendered (ready)");
+  // green flashing = the next song is downloading (not on this device yet)
+  if (!nxt.cached?.()) return put("ready pending", "next song: downloading");
   void nxt.load().then((got) => {
     const ratio = wantRatio(got.bpm);
     // the 1.00 cell needs no pre-render at all - the original plays untouched
     if (Math.abs(ratio - 1) < 1e-9) return put("ready", "next song: no shift needed");
     const key = `${nxt.name}|${ratio}|${got.blob.size}`;
     const finish = (baked: boolean): void => {
-      if (baked) return put("ready", "next song: pre-rendered (plays clean)");
-      put(n > 0 ? "partial" : "wait",
-        n > 0 ? `next song: ${n} of ${RENDER_GRID.length} bpm renders - some bpm still stretch`
-              : "next song: not bpm rendered (will stretch until filled)");
+      put(baked ? "ready" : "wait",
+        baked ? "next song: render ready (plays clean)" : "next song: render not existing (will stretch)");
     };
     const hit = nextDotCache.get(key);
     if (hit !== undefined) return finish(hit);

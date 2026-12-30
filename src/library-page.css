@@ -188,18 +188,14 @@ html, body {
 .menu .badge { text-align: left; }
 .artcell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .artcell .brow { flex-wrap: wrap; justify-content: center; margin-top: 1px; }
-/* the add form on a phone: two lines, not four (Frank 2026-12-22) */
-@media (max-width: 560px) {
-  #addsec .row {
-    display: grid;
-    grid-template-columns: 1fr 150px;
-    gap: 6px;
-    align-items: center;
-  }
-  #addurl { grid-area: 1 / 1; width: 100%; }
-  #addbtn { grid-area: 1 / 2; }
-  #addname { grid-area: 2 / 1; width: 100%; }
-  #addtags { grid-area: 2 / 2; width: 100%; }
+/* the add form: two lines - url + add / tags + pre-render (Frank 2026-12-29:
+   "so [youtube url][add] [tags][pre-render checkbox]") - the name field is
+   gone, the source names its own songs */
+#addsec .row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: center;
 }
 .dur { font-size: 9.5px; color: #6b6b78; font-variant-numeric: tabular-nums; }
 .listhead {

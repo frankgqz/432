@@ -1122,26 +1122,27 @@ function addTag(): void {
 
 function addSong(): void {
   const link = normLink($in("addurl").value.trim());
-  const name = $in("addname").value.trim();
-  if (!link && !name) return;
+  if (!link) return;
   const tags = $in("addtags").value.split(",").map((x) => x.trim()).filter(Boolean);
   const id = vidOf(link) || crypto.randomUUID();
   const nextOrd = state.tracks.reduce((m, x) => Math.max(m, x.ord || 0), 0) + 1;
   const t: Track = {
-    id, name: name || link, tags, link, origTitle: "", ord: nextOrd, secs: 0,
+    // no name field on the add form (Frank 2026-12-29) - the source names
+    // its own songs below; the row's name box still renames one later
+    id, name: link, tags, link, origTitle: "", ord: nextOrd, secs: 0,
     wanted: true, requested: false, status: "queued",
-    // the temporal render ask (Frank 2026-12-29: "on url adding, there can be
+    // the pre-render ask (Frank 2026-12-29: "on url adding, there can be
     // a temporal render option") - unchecked = origin only
     temporal: $in("addtemporal").checked ? 1 : 0,
   };
   void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);
-      $in("addurl").value = ""; $in("addname").value = ""; $in("addtags").value = "";
+      $in("addurl").value = ""; $in("addtags").value = "";
       render(); say("added");
       // the factory name WINS at add time (Frank 2026-12-26: "on new song
-      // ... the songs name should update to the factory name") - the name
-      // box is for rows without a url, or a fallback when no title fetches.
+      // ... the songs name should update to the factory name") - until it
+      // lands the row is named after its link, renameable in the row.
       void fetchTitle(t.link).then((title) => {
         if (!title) return;
         t.origTitle = title;

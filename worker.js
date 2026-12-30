@@ -335,6 +335,8 @@ export default {
           // render the temporal ones") - the shelf master already exists:
           // produce its bpm cells, never re-download
           const willRender = body.render === true && t.status === "shipped" && !t.progress && !!t.file;
+          // unrender (Frank 2026-12-30: "unrender \u2192 deletes the bpm renders")
+          const willUnrender = body.unrender === true && t.status === "shipped" && !t.progress && !!t.file;
           const willKick = body.kick === true && t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
           if (willKick) {
             const official = await officialTitle(String(t.link || t.origUrl || t.url || ""));
@@ -372,8 +374,8 @@ export default {
           // the download door: a fresh request (progress empty) goes straight
           // to the shelf's import job - no waiting for any tick (Frank
           // 2026-12-22: "when I click download, it directly downloads")
-          if (willKick || willRender) {
-            kicked.push({ ...t, id, renderOnly: willRender });
+          if (willKick || willRender || willUnrender) {
+            kicked.push({ ...t, id, renderOnly: willRender, unrenderOnly: willUnrender });
           }
         }
         if (kicked.length) {
@@ -388,6 +390,7 @@ export default {
                 track: t,
                 token: env.LIBRARY_TOKEN || "",
                 render_only: t.renderOnly === true,
+                unrender_only: t.unrenderOnly === true,
               }),
             }).catch(() => {}),
           )));

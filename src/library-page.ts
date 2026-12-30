@@ -2,7 +2,7 @@ import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
 import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, type PlayItem, type Loaded } from "./player";
-import { onBake, bakeCounts } from "./bake";
+import { onBake, bakeCounts, removeBakesFor } from "./bake";
 // this page owns the rows, so it hands the player its LIVE list - the
 // queue then follows the checkboxes (Frank 2026-12-24)
 setQueueRefresher(() => playlistItems());
@@ -418,6 +418,7 @@ function renderRows(): void {
               ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again (this device)">re-analyze</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-svotes="${esc(t.id)}" title="measure key, bpm and loudness again (the server, librosa)">re-analyze (server)</button>` : ""}
               ${t.status === "shipped" && (t.renders ?? 0) < RENDER_GRID.length ? `<button class="badge" data-render="${esc(t.id)}" title="render every bpm cell (0.8-1.2) on the server - playback never stretches">bpm pre-render</button>` : ""}
+              ${Math.max(t.renders ?? 0, localRenders.get(t.file || t.name + ".mp3") ?? 0) > 0 ? `<button class="badge" data-unrender="${esc(t.id)}" title="deletes the bpm renders">unrender</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-undl="${esc(t.id)}" title="frees the space - the row stays and can be downloaded again">undownload</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rm="${esc(t.id)}" title="removes the row, the server file AND this device's copy">remove</button>
@@ -450,13 +451,17 @@ function renderRows(): void {
   // under the library (second pass: "put the 456mb / 1gb in the line
   // underneath the library")
   const fully = state.tracks.filter((t) => allTags(t).includes("~rendered")).length;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${fully} rendered \u00b7 ${librarySize()} / 1 GB`;
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}`;
 }
 
 // the shelf footprint shown next to the login ("221/1gb etc"): originals +
 // the bpm render cells (each cell is an opus 256 file ~= secs x 32000 bytes;
 // the estimate tracks the disk growing after a render - exact bytes would
 // need the render job to stamp them)
+// the account's storage line (Frank 2026-12-30: "my account has no 1gb
+// limit, so maybe say 456 MB / 0 GB") - limit 0 = unlimited = the admin
+let accountLimitGB = "1 GB";
+
 function librarySize(): string {
   const bytes = state.tracks.reduce((s, t) =>
     s + (t.bytes || 0) + (t.renders ?? 0) * (t.secs || 0) * 32000, 0);
@@ -999,6 +1004,27 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  if (d.unrender !== undefined) {
+    // unrender (Frank 2026-12-30: "dropdown option for songs that have 1+
+    // renders - unrender \u2192 deletes the bpm renders") - the lane drops the
+    // shelf cells; this device drops its own bakes of the same song so the
+    // pill count really returns to shipped.
+    const t = trackBy(d.unrender);
+    if (t && t.status === "shipped" && !t.progress) {
+      if (!window.confirm(`delete the bpm renders for "${t.name}"?`)) return;
+      const f = t.file || t.name + ".mp3";
+      void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, unrender: true }) })
+        .then(async () => {
+          say("deleting the bpm renders");
+          t.renders = 0;
+          await removeBakesFor(f);
+          await refreshLocalRenders();
+          render();
+        })
+        .catch(() => say("unrender request failed"));
+    }
+    return;
+  }
   if (d.undl !== undefined) {
     // undownload (Frank 2026-12-27): the row keeps its words, the bytes go -
     // shelf file (via the purge queue) + this device's cached copy
@@ -1372,6 +1398,8 @@ async function boot(): Promise<void> {
     void api("/api/me").then((m) => {
       const who = $("who");
       if (!who || !m) return;
+      accountLimitGB = m.limit ? "1 GB" : "0 GB";
+      renderRows();
       const login = `<a class="badge open" href="/cdn-cgi/access/login">log in</a>`;
       // Frank 2026-12-30: "gmail login - allow logout" - always offer a way out
       const logoutUrl = m.logout || "/cdn-cgi/access/logout";

@@ -229,6 +229,20 @@ def main(payload):
     os.makedirs(work, exist_ok=True)
     print("-> " + str(t.get("name", ""))[:60], flush=True)
 
+    # unrender-only pass (Frank 2026-12-30: "dropdown option for songs that
+    # have 1+ renders - unrender -> deletes the bpm renders") - drop the
+    # shelf cells and the count, nothing else.
+    if payload.get("unrender_only"):
+        master = os.path.join(SHELF, str(t.get("file") or ""))
+        if not t.get("file") or not os.path.isfile(master):
+            raise RuntimeError("no shelf file to clear")
+        clear_renders(master)
+        t["renders"] = 0
+        t["progress"] = ""
+        report()
+        print("renders cleared", flush=True)
+        return
+
     # render-only pass (Frank 2026-12-29: "an option in dropdown to render
     # the temporal ones") - the shelf master already exists; produce its
     # bpm cells and nothing else. no download, no convert, no analyze.

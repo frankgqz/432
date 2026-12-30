@@ -236,7 +236,11 @@ function badgeFor(t: Track): string {
   // while the lane produces the bpm cells, and the count it leaves behind
   // is the file truth (stamped per cell)
   if (t.status === "shipped" && /^rendering\b/.test(t.progress || "")) {
-    return `<button class="badge shipped busy" title="${esc(t.progress || "")} - each cell lands on the shelf as it finishes">rendering</button>`;
+    // the pill shows the live cell count ("1/4".."4/4" - Frank 2026-12-30:
+    // "rendering can say 1/4 2/4 etc"). it rides the job's own "rendering N/4"
+    // stamp (server/job.py), so it ticks up as each cell lands.
+    const cell = (t.progress || "").replace(/^rendering\s*/i, "").trim();
+    return `<button class="badge shipped busy" title="${esc(t.progress || "rendering")} - each cell lands on the shelf as it finishes">${esc(cell || "rendering")}</button>`;
   }
   // live progress straight from the lane (Frank 2026-12-21: "see the progress")
   if (t.progress) {

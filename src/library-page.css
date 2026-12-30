@@ -178,7 +178,7 @@ html, body {
 .menuwrap.open .menu { display: flex; }
 /* the key chip's popover (Frank 2026-12-28): the 12 semitones in a grid -
    semis only, never major/minor (the filter matches the pitch class) */
-.menuwrap .menu.keymenu {
+.menuwrap .menu.keymenu, .menuwrap .menu.bpmmenu {
   grid-template-columns: repeat(3, 1fr);
   min-width: 212px;
   gap: 3px;
@@ -190,8 +190,10 @@ html, body {
   right: auto;
   transform: translateX(-50%);
 }
-.menuwrap.open .menu.keymenu { display: grid; }
-.menuwrap .menu.keymenu .chip { justify-content: space-between; }
+/* the bpm chip's popover (Frank 2026-12-30): the bpm ranges, a 2-col grid */
+.menuwrap .menu.bpmmenu { grid-template-columns: repeat(2, 1fr); min-width: 244px; }
+.menuwrap.open .menu.keymenu, .menuwrap.open .menu.bpmmenu { display: grid; }
+.menuwrap .menu.keymenu .chip, .menuwrap .menu.bpmmenu .chip { justify-content: space-between; }
 .menu .badge { text-align: left; }
 .artcell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .artcell .brow { flex-wrap: wrap; justify-content: center; margin-top: 1px; }

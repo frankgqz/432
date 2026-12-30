@@ -208,13 +208,18 @@ function virtTags(t: Track): string[] {
 function allTags(t: Track): string[] { return t.tags.concat(virtTags(t)); }
 // [id, label]: status, then major/minor, then the KEY chip (one chip for
 // all 12 semitones, popover on tap - Frank 2026-12-28), then the bpm ranges
+// the bpm ranges (Frank 2026-12-30: fold them into one "bpm" tag that expands
+// into a popover, "similar to key") - one chip stands for every range
+const BPM_RANGES: Array<[string, string]> = [
+  ["~under 50", "under 50"], ["~50-70", "50-70"], ["~70-100", "70-100"],
+  ["~100-150", "100-150"], ["~150-210", "150-210"], ["~over 210", "over 210"],
+];
 const COMPUTED: Array<[string, string]> = [
   ["~playlist", "playlist"],
   ["~shipped", "shipped"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
-  ["~under 50", "under 50"], ["~50-70", "50-70"], ["~70-100", "70-100"],
-  ["~100-150", "100-150"], ["~150-210", "150-210"], ["~over 210", "over 210"],
+  ["~bpm", "bpm"],
 ];
 
 function renderChips(): void {
@@ -255,7 +260,24 @@ function renderChips(): void {
       `${mark} ${esc(label)}<span class="n">${n}</span></button>` +
       `<div class="menu keymenu">${picks}</div></div>`;
   };
-  $("chips").innerHTML = COMPUTED.map(([id, label]) => id === "~key" ? keyChip() : bubble(id, label, false)).join("") +
+  // the bpm chip (Frank 2026-12-30): one chip for all the bpm ranges, popover
+  // on tap - mirrors the key chip exactly
+  const bpmChip = (): string => {
+    const sel = BPM_RANGES.find(([id]) => state.filterTags.has(id));
+    const st = sel ? state.filterTags.get(sel[0]) : undefined;
+    const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
+    const mark = st === 1 ? "+" : st === -1 ? "\u2212" : "";
+    const label = sel ? sel[1] : "bpm";
+    const n = sel ? (counts.get(sel[0]) || 0)
+      : BPM_RANGES.reduce((s, [id]) => s + (counts.get(id) || 0), 0);
+    const picks = BPM_RANGES.map(([id, lab]) =>
+      `<button class="chip" data-bpmpick="${esc(id)}">${esc(lab)}` +
+      `<span class="n">${counts.get(id) || 0}</span></button>`).join("");
+    return `<div class="menuwrap"><button class="chip${cls}" data-bmpchip="1" title="filter by bpm">` +
+      `${mark} ${esc(label)}<span class="n">${n}</span></button>` +
+      `<div class="menu bpmmenu">${picks}</div></div>`;
+  };
+  $("chips").innerHTML = COMPUTED.map(([id, label]) => id === "~key" ? keyChip() : id === "~bpm" ? bpmChip() : bubble(id, label, false)).join("") +
     state.vocab.map((tag) => bubble(tag, tag, true)).join("");
   const dl = $("taglist");
   dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
@@ -823,6 +845,36 @@ document.addEventListener("click", (e) => {
     render();
     return;
   }
+  // the bpm chip (Frank 2026-12-30) - mirrors the key chip: one range at a
+  // time, and the chip cycles popover -> + -> − -> clear
+  const bpmPick = el.closest("[data-bpmpick]") as HTMLElement | null;
+  const bpmChipBtn = el.closest("[data-bmpchip]") as HTMLElement | null;
+  if (bpmPick !== null) {
+    const id = bpmPick.dataset.bpmpick!;
+    for (const [rid] of BPM_RANGES) state.filterTags.delete(rid); // one range at a time
+    state.filterTags.set(id, 1);
+    render();
+    return;
+  }
+  if (bpmChipBtn !== null) {
+    const sel = BPM_RANGES.find(([id]) => state.filterTags.has(id));
+    if (!sel) {
+      const wrap = bpmChipBtn.closest(".menuwrap") as HTMLElement;
+      const was = wrap.classList.contains("open");
+      document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+      if (!was) {
+        wrap.classList.add("open");
+        const menu = wrap.querySelector(".bpmmenu") as HTMLElement | null;
+        if (menu) menu.style.top = `${bpmChipBtn.getBoundingClientRect().bottom + 6}px`;
+      }
+      return;
+    }
+    const cur = state.filterTags.get(sel[0]);
+    if (cur === 1) state.filterTags.set(sel[0], -1);
+    else state.filterTags.delete(sel[0]);
+    render();
+    return;
+  }
   const chipDel = el.closest("[data-del]") as HTMLElement | null;
   const chipTag = el.closest("[data-tag]") as HTMLElement | null;
   if (chipTag !== null && chipDel === null) {
@@ -1317,7 +1369,7 @@ async function boot(): Promise<void> {
           restored = true;
           void stageItem(list, i, now.pos || 0)
             .catch((e) => say("restore issue: " + String((e && (e as Error).message) || e)));
-          say("back where you left");
+          // no "back where you left" toast (Frank 2026-12-30: "remove that")
         }
       }
     } catch { /* private mode */ }

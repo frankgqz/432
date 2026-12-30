@@ -274,11 +274,15 @@ export default {
         const rows = body.tracks || (body.track ? [body.track] : []);
         if (!rows.length) return json({ error: "no rows" }, 400);
         if (!me.admin && body.track) {
-          // 1GB for non-admins: real bytes once shipped, ~20.5KB/s estimated before
+          // 1GB for non-admins, charged to the PLAYLIST not the imports
+          // (Frank 2026-12-30: "adding to personal playlist, doesn't make
+          // new copies in the hard disk, but it does add to that person's
+          // GB") - one shelf file, every member carries its bytes
+          const tid = String(body.track.id || "");
           const used = await db.prepare(
-            "SELECT COALESCE(SUM(bytes + CASE WHEN bytes = 0 THEN secs * 20500 ELSE 0 END), 0) AS b FROM tracks WHERE owner = ?1",
-          ).bind(me.email).first();
-          const est = (Number(body.track.secs) || 0) * 20500;
+            "SELECT COALESCE(SUM(t.bytes + CASE WHEN t.bytes = 0 THEN t.secs * 20500 ELSE 0 END), 0) AS b FROM tracks t JOIN playlist p ON p.id = t.id WHERE p.user = ?1 AND p.wanted = 1 AND t.id != ?2",
+          ).bind(me.email, tid).first();
+          const est = body.track.wanted ? (Number(body.track.secs) || 0) * 20500 : 0;
           if ((used.b || 0) + est > 1073741824) return json({ error: "1GB storage limit reached" }, 403);
         }
         const stmt = db.prepare(
@@ -403,6 +407,16 @@ export default {
         const row = await db.prepare("SELECT name, owner, file FROM tracks WHERE id = ?1").bind(id).first();
         if (!row) return json({ deleted: 0 });
         if (!me.admin && row.owner !== me.email) return json({ error: "not your row" }, 403);
+        // the file survives for the others (Frank 2026-12-30: "if original
+        // owner deletes imported songs, it leaves their playlist, but stays
+        // in main as other people's playlists depends on them")
+        const dep = await db.prepare(
+          "SELECT COUNT(*) AS n FROM playlist WHERE id = ?1 AND user != ?2 AND wanted = 1",
+        ).bind(id, me.email).first();
+        if (Number((dep && dep.n) || 0) > 0) {
+          await db.prepare("DELETE FROM playlist WHERE id = ?1 AND user = ?2").bind(id, me.email).run();
+          return json({ deleted: 0, kept: 1, others: Number(dep.n) });
+        }
         // the shelf file is named after the source AT DOWNLOAD time - purge by
         // that name (t.file), not the row's current title, or a rename (names
         // now track the source) orphans the audio on the shelf
@@ -507,7 +521,7 @@ export default {
       }
       if (url.pathname === "/api/me" && req.method === "GET") {
         const used = await db.prepare(
-          "SELECT COALESCE(SUM(bytes + CASE WHEN bytes = 0 THEN secs * 20500 ELSE 0 END), 0) AS b FROM tracks WHERE owner = ?1",
+          "SELECT COALESCE(SUM(t.bytes + CASE WHEN t.bytes = 0 THEN t.secs * 20500 ELSE 0 END), 0) AS b FROM tracks t JOIN playlist p ON p.id = t.id WHERE p.user = ?1 AND p.wanted = 1",
         ).bind(me.email).first();
         return json({
           email: me.email,

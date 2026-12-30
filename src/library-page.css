@@ -270,6 +270,8 @@ html, body {
    when split the two halves SHARE that same width, text right-aligned
    (Frank: "the +tag and the +<suggested> should fit all into the original
    size") */
+#rows .tagrow { display: flex; flex-wrap: wrap; align-items: center; }
+.tagaddmenu { margin-left: auto; }
 .tagaddrow { display: flex; gap: 3px; }
 .tagaddrow .tagadd { flex: 1 1 0; min-width: 0; width: 100%; text-align: right; }
 .tagquick { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; padding: 2px 7px; text-align: right; }

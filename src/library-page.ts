@@ -444,7 +444,7 @@ function renderRows(): void {
               ${Math.max(t.renders ?? 0, localRenders.get(t.file || t.name + ".mp3") ?? 0) > 0 ? `<button class="badge" data-unrender="${esc(t.id)}" title="deletes the bpm renders">unrender</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-undl="${esc(t.id)}" title="frees the space - the row stays and can be downloaded again">undownload</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
-              <button class="badge" data-rm="${esc(t.id)}" title="removes the row, the server file AND this device's copy">remove</button>
+              <button class="badge" data-rm="${esc(t.id)}" title="removes it from your playlist; the file stays while others have it">remove</button>
             </div>
           </div>
         </div>
@@ -455,6 +455,15 @@ function renderRows(): void {
           </div>
           <div class="tagrow">
             ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
+            <span class="menuwrap tagaddmenu">
+              <button class="badge caret" data-addmenu="${esc(t.id)}" title="add this song to my playlist">▾</button>
+              <div class="menu">
+                <button class="badge" data-add="${esc(t.id)}" title="add this song to my playlist">add</button>
+                <button class="badge" data-addtags="${esc(t.id)}" title="add it and bring its tags into my vocabulary">add with tags</button>
+                <button class="badge" data-addbottom="${esc(t.id)}" title="add it at the end of my playlist">add to bottom</button>
+                <button class="badge" data-addrender="${esc(t.id)}" title="add it and pre-render the bpm cells">add and render</button>
+              </div>
+            </span>
           </div>
         </div>
       </div>
@@ -870,6 +879,44 @@ document.addEventListener("click", (e) => {
     if (t) { t.tags = t.tags.filter((x) => x !== tag); saveNow(t); renderRows(); }
     return;
   }
+  if (d.addmenu !== undefined) {
+    const w = el.closest(".menuwrap") as HTMLElement | null;
+    document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+    if (w) w.classList.add("open");
+    return;
+  }
+  if (d.add !== undefined || d.addtags !== undefined || d.addbottom !== undefined || d.addrender !== undefined) {
+    // the add lane (Frank 2026-12-30: "way to add song is via dropdown menu
+    // (right aligned on the tag line, add, add with tags, add to bottom,
+    // add and render)") - shared catalog: no copy, the bytes count to you
+    const id = String(d.add ?? d.addtags ?? d.addbottom ?? d.addrender ?? "");
+    const t = trackBy(id);
+    document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+    if (t) {
+      t.wanted = true;
+      if (d.addbottom !== undefined) {
+        t.ord = state.tracks.reduce((m, x) => Math.max(m, Number(x.ord) || 0), 0) + 1;
+      }
+      if (d.addtags !== undefined) {
+        for (const tag of t.tags) {
+          if (!state.vocab.includes(tag)) {
+            state.vocab.push(tag);
+            void api("/api/vocab", { method: "POST", body: JSON.stringify({ tag }) });
+          }
+        }
+      }
+      saveNow(t);
+      if (d.addrender !== undefined && t.status === "shipped" && !t.progress) {
+        t.temporal = 1;
+        void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, render: true }) })
+          .then(() => { say("added - rendering the bpm cells"); startPolling(); render(); });
+      } else {
+        say("added to your playlist");
+        render();
+      }
+    }
+    return;
+  }
   if (d.quicktag !== undefined) {
     // one tap = the last tag on another song (Frank 2026-12-30: "on any
     // other song u can add that tag") - the split stays armed while you
@@ -1088,7 +1135,16 @@ document.addEventListener("click", (e) => {
     const rec = t ? cacheBy.get(fname) : undefined;
     if (t && confirm(`remove "${t.name}" from the library AND this device?`)) {
       void api(`/api/library/item?id=${encodeURIComponent(t.id)}`, { method: "DELETE" })
-        .then(() => {
+        .then((res) => {
+          // others have it in their playlists = it only leaves YOURS
+          // (Frank 2026-12-30: "stays in main as other people's playlists
+          // depends on them")
+          if (res && (res as { kept?: number }).kept) {
+            t.wanted = false;
+            render();
+            say("removed from your playlist - it stays for others");
+            return;
+          }
           state.tracks = state.tracks.filter((x) => x.id !== t.id);
           if (rec) return removeTrack(rec.id).then(() => cacheBy.delete(fname));
         })
@@ -1137,11 +1193,14 @@ $("addall").onclick = () => bulkWant(true);
 $("delall").onclick = () => bulkWant(false);
 function bulkWant(on: boolean): void {
   const rows = state.tracks.filter(visible);
-  let n = 0;
-  for (const t of rows) if (t.wanted !== on) { t.wanted = on; n++; }
-  if (!n) { say(on ? "everything shown is already in" : "none of the shown songs are in"); return; }
+  const changing = rows.filter((t) => t.wanted !== on);
+  if (!changing.length) { say(on ? "everything shown is already in" : "none of the shown songs are in"); return; }
+  // a many-song change warns first (Frank 2026-12-30: "+all and -all
+  // buttons should have warning before implimentation")
+  if (!window.confirm(`${on ? "add" : "remove"} ${changing.length} songs ${on ? "to" : "from"} your playlist?`)) return;
+  for (const t of changing) t.wanted = on;
   void api("/api/library", { method: "POST", body: JSON.stringify({ tracks: rows }) })
-    .then(() => { say(on ? `${n} songs ticked into the playlist` : `${n} songs taken out`); render(); })
+    .then(() => { say(on ? `${changing.length} songs ticked into the playlist` : `${changing.length} songs taken out`); render(); })
     .catch(() => say("save failed"));
 }
 

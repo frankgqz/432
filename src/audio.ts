@@ -98,6 +98,7 @@ export class Engine {
   reverbOn = false; // the room toggle (Frank 2026-12-23)
   xfade = 0; // crossfade overlap seconds (0 = off)
   crossing = false;
+  outFading = false; // the outgoing's fade knob ramp is scheduled
   onTail: ((remaining: number) => void) | null = null; // the page arms the next song
   onCrossed: (() => void) | null = null; // the walk moved to the incoming
   trackCents: number | null = null; // the source's detected tuning (null = assume 440)
@@ -228,8 +229,28 @@ export class Engine {
       // song), and start the overlap once the next is staged
       const wall = this.duration ? Math.max(0, (this.duration - this.position) / Math.max(0.5, this.tempo)) : 0;
       this.onTail?.(wall);
-      if (this.xfade > 0 && this.el2 && !this.crossing && wall > 0 && wall <= this.xfade) {
-        this.startCrossfade();
+      if (this.xfade > 0 && this.el2 && wall > 0) {
+        // the two knobs shape the gesture independently (Frank 2026-12-30:
+        // "a crossfade has the overlap part (e.g. 5 seconds), then the fade
+        // part (e.g. 8 seconds) ... so that both buttons have some effect")
+        // - the OUTGOING fades over its last `fade` seconds (it may start
+        // before the overlap), the INCOMING enters `xfade` seconds before
+        // the end and rises over that window. fade 0 = flat overlap (the
+        // "sounds mush on top of each other" option).
+        if (!this.outFading && this.fadeSec > 0 && wall <= this.fadeSec) {
+          this.outFading = true;
+          const node = this.crossing ? this.gainOut : this.elGain;
+          const g = node ? node.gain : null;
+          if (g && this.ctx) {
+            const t = this.ctx.currentTime;
+            g.cancelScheduledValues(t);
+            g.setValueAtTime(g.value, t);
+            g.linearRampToValueAtTime(0.0001, t + Math.max(0.05, wall));
+          }
+        }
+        if (!this.crossing && wall <= this.xfade) {
+          this.startCrossfade();
+        }
       }
     };
     this.keep = keep;
@@ -290,6 +311,8 @@ export class Engine {
     this.el2 = this.src2 = this.elGain2 = null;
     this.objUrl2 = null;
     this.bakedAt2 = 1;
+    this.crossing = false;
+    this.outFading = false;
     this.kill(this.elOut, this.srcOut, this.gainOut, this.objUrlOut);
     this.elOut = this.srcOut = this.gainOut = null;
     this.objUrlOut = null;
@@ -387,15 +410,13 @@ export class Engine {
     this.objUrl2 = null;
     this.elOut = oldEl; this.srcOut = oldSrc; this.gainOut = oldGain; this.objUrlOut = oldUrl;
     const t = this.ctx.currentTime;
-    const x = Math.max(0.5, this.xfade);
+    // the INCOMING rises over the overlap window; the OUTGOING's fade is
+    // scheduled by the tick (its own knob - it can start before the overlap)
+    const x = Math.max(0.2, this.xfade);
     const inn = this.elGain!.gain;
     inn.cancelScheduledValues(t);
     inn.setValueAtTime(0.0001, t);
     inn.linearRampToValueAtTime(1, t + x);
-    const out = this.gainOut!.gain;
-    out.cancelScheduledValues(t);
-    out.setValueAtTime(out.value, t);
-    out.linearRampToValueAtTime(0.0001, t + x);
     oldEl!.onended = () => this.finishOut();
     // the incoming brings its own bake ratio along
     this.bakedAt = this.bakedAt2;
@@ -411,6 +432,7 @@ export class Engine {
     this.elOut = this.srcOut = this.gainOut = null;
     this.objUrlOut = null;
     this.crossing = false;
+    this.outFading = false;
   }
 
   // the decode, lazily — analysis work never blocks the sound

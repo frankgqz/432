@@ -695,7 +695,14 @@ export function initPlayer(): void {
   // (Frank 2026-12-22: "when scrolled to the top there will be additional switches")
   const onScroll = () => {
     const app = document.getElementById("app");
-    if (app) app.classList.toggle("stuck", window.scrollY > 12);
+    if (!app) return;
+    // hysteresis (Frank 2026-12-30: "very fast alternating between the
+    // playback options bar showing and hiding") - a small deadband stops
+    // chatter at the 12px line; overflow-anchor:none (css) kills the
+    // scroll-anchoring feedback loop that made it oscillate at Hz
+    const y = window.scrollY;
+    if (y > 12) app.classList.add("stuck");
+    else if (y < 4) app.classList.remove("stuck");
   };
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();

@@ -91,6 +91,10 @@ through, just red and minus is enough") */
 html, body {
   height: auto;
   min-height: 100%;
+  /* no scroll anchoring (Frank 2026-12-30: the options bar flickered at Hz
+     near the top) - anchoring rewrote scrollY when the sticky header's
+     height changed, feeding the stuck threshold back into itself */
+  overflow-anchor: none;
 }
 
 .idcol {

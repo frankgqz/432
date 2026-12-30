@@ -127,7 +127,9 @@ const listeners: Array<(s: BakeStatus) => void> = [];
 let renderingName: string | null = null;
 export function onBake(cb: (s: BakeStatus) => void): void {
   listeners.push(cb);
-  cb({ rendering: renderingName, queued: pending.length });
+  // a listener that throws at registration must not break its importer's
+  // module boot (mirror emitBake's guard) - the boot call is a status seed
+  try { cb({ rendering: renderingName, queued: pending.length }); } catch { /* ignore */ }
 }
 function emitBake(): void {
   const s: BakeStatus = { rendering: renderingName, queued: pending.length };

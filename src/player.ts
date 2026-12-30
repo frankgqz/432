@@ -49,7 +49,11 @@ let bakeRendering: string | null = null;
 onBake((s) => {
   engine.diagLog("bake", s.rendering ? 1 : 0, s.queued);
   bakeRendering = s.rendering; // the 2nd dot's "orange flashing = in flight"
-  paintNextDot();
+  // onBake calls back ONCE at registration (module boot), before items/index
+  // are initialized - an unguarded paintNextDot hit their TDZ and threw,
+  // killing the whole bundle (library gone). guard the boot call; later
+  // emits repaint normally.
+  try { paintNextDot(); } catch { /* boot: not ready yet */ }
 });
 // live ring probe (verification only): window.__ring() -> { dropped, backlog }
 (window as unknown as Record<string, unknown>).__ring = () => engine.ringStats();

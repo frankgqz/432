@@ -1197,7 +1197,7 @@ function bulkWant(on: boolean): void {
   if (!changing.length) { say(on ? "everything shown is already in" : "none of the shown songs are in"); return; }
   // a many-song change warns first (Frank 2026-12-30: "+all and -all
   // buttons should have warning before implimentation")
-  if (!window.confirm(`${on ? "add" : "remove"} ${changing.length} songs ${on ? "to" : "from"} your playlist?`)) return;
+  if (!window.confirm(`${on ? "add" : "remove"} ${changing.length} song${changing.length === 1 ? "" : "s"} ${on ? "to" : "from"} your playlist?`)) return;
   for (const t of changing) t.wanted = on;
   void api("/api/library", { method: "POST", body: JSON.stringify({ tracks: rows }) })
     .then(() => { say(on ? `${changing.length} songs ticked into the playlist` : `${changing.length} songs taken out`); render(); })

@@ -47,6 +47,12 @@
  pieces.
 
 ## Engine notes (the load-bearing facts)
+· The wasm toolchain (Frank 2026-12-30 — 432-owned, untracked): lives at
+ `C:\Code\craft\432\emsdk` (was `atelier/_tools/emsdk`) - source `emsdk_env.sh`,
+ then emcc the C++ wrapper + Rubber Band into `public/st/rubberband.wasm`.
+ No build recipe survives in git (the wrapper sources lived only in /tmp -
+ recreate on rebuild). Gone entirely? Reinstall: git clone
+ https://github.com/emscripten-core/emsdk, then `emsdk install latest`.
 · The live pitch stage (Frank 2026-12-28) is a STREAMING Rubber Band
  worklet — `src/rb-processor.js`: `addModule` + `new AudioWorkletNode(ctx,
  "rb-pitch")`, then POST the `/st/rubberband.wasm` bytes to its port (it

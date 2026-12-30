@@ -154,7 +154,7 @@ export default {
           me: me.email,
           admin: me.admin,
           tracks: tracks.results.map((r) => ({
-            id: r.id,
+            id: String(r.id),
             name: r.name,
             tags: JSON.parse(r.tags || "[]"),
             url: r.imported_url || "",
@@ -452,7 +452,13 @@ export default {
       if (url.pathname === "/api/playlists" && req.method === "POST") {
         const body = await req.json();
         const name = String(body.name || "").trim();
-        const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        // new snapshots carry {id, name, file} so apply can recover a song by
+        // name when its id drifts (delete + re-add); legacy strings still work
+        const ids = Array.isArray(body.ids) ? body.ids.map((x) =>
+          x && typeof x === "object"
+            ? { id: String(x.id || ""), name: String(x.name || ""), file: String(x.file || "") }
+            : String(x),
+        ) : [];
         if (!name) return json({ error: "name required" }, 400);
         await db.prepare(
           "INSERT INTO saved (user, name, ids, saved_at) VALUES (?1, ?2, ?3, ?4) " +
@@ -467,13 +473,32 @@ export default {
       }
       if (url.pathname === "/api/playlists/apply" && req.method === "POST") {
         const body = await req.json();
-        const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        const items = Array.isArray(body.ids) ? body.ids : [];
         await db.prepare("DELETE FROM playlist WHERE user = ?1").bind(me.email).run();
-        for (const id of ids) {
+        for (const it of items) {
+          // Frank 2026-12-30: "not applying the checkboxes properly on some
+          // songs" - a saved id goes stale when its song is deleted and
+          // re-added (new id), so fall back to matching by name/file. legacy
+          // snapshots are plain id strings; new ones are {id, name, file}.
+          const id = it && typeof it === "object" ? String(it.id || "") : String(it);
+          const nm = it && typeof it === "object" ? String(it.name || "") : "";
+          const fl = it && typeof it === "object" ? String(it.file || "") : "";
+          let target = "";
+          if (id) {
+            const byId = await db.prepare("SELECT id FROM tracks WHERE id = ?1").bind(id).first();
+            if (byId) target = String(byId.id);
+          }
+          if (!target && (nm || fl)) {
+            const byName = await db.prepare(
+              "SELECT id FROM tracks WHERE name = ?1 OR file = ?1 OR name = ?2 OR file = ?2 LIMIT 1",
+            ).bind(nm, fl).first();
+            if (byName) target = String(byName.id);
+          }
+          if (!target) continue;
           await db.prepare(
             "INSERT INTO playlist (user, id, wanted) VALUES (?1, ?2, 1) " +
               "ON CONFLICT(user, id) DO UPDATE SET wanted=1",
-          ).bind(me.email, id).run();
+          ).bind(me.email, target).run();
         }
         return json({ ok: true });
       }

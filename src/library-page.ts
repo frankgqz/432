@@ -130,7 +130,14 @@ async function renderPlList(): Promise<void> {
   const el = $("pllist");
   try {
     const data = await api("/api/playlists/all");
-    plCache = (data.playlists || []) as Array<{ name: string; owner: string; ids: string[] }>;
+    plCache = ((data.playlists || []) as Array<{ name: string; owner: string; ids: unknown[] }>)
+      .map((p) => ({
+        name: p.name,
+        owner: p.owner,
+        // snapshots are legacy id strings or new {id, name, file} items
+        ids: (p.ids || []).map((x) =>
+          x && typeof x === "object" ? String((x as { id?: string }).id || "") : String(x)),
+      }));
     el.innerHTML = plCache.length
       ? plCache.map((p, i) => `<button class="plcard" data-pl="${i}"><span class="plname">${esc(p.name)}</span><span class="plowner">${esc(p.owner || "shared")}</span></button>`).join("")
       : `<div class="hint">no saved playlists yet</div>`;
@@ -1294,7 +1301,10 @@ async function loadSaved(): Promise<void> {
 $("savebtn").onclick = () => {
   const name = (prompt("playlist name") || "").trim();
   if (!name) return;
-  const ids = state.tracks.filter((t) => t.wanted).map((t) => t.id);
+  // save {id, name, file} so apply can recover a song by name when its id
+  // drifts later (Frank 2026-12-30)
+  const ids = state.tracks.filter((t) => t.wanted)
+    .map((t) => ({ id: t.id, name: t.name, file: t.file || "" }));
   void api("/api/playlists", { method: "POST", body: JSON.stringify({ name, ids }) })
     .then(() => { void loadSaved(); say("playlist saved"); });
 };

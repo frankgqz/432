@@ -17,8 +17,7 @@
   /* the horizontal bar (Frank: "full width, minimal height") */
   display: flex;
   flex-direction: column;
-  /* a few more px under the header (Frank 2026-12-30) */
-  gap: 14px;
+  gap: 8px;
 }
 
 #bar-row {
@@ -405,7 +404,10 @@ label.bake input {
   min-height: 0;
   margin: 0;
   padding: 8px 14px 8px;
-  gap: 6px;
+  /* the header's breathing room (Frank 2026-12-30: "a few more pixel gap")
+     - THIS block wins: the thin-bar override is later in the sheet than the
+     first #app block, so the value lives here */
+  gap: 12px;
 }
 
 .hero, #t432 {

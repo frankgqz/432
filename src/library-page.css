@@ -283,8 +283,9 @@ html, body {
 body.visiting #lib { padding-bottom: 40px; }
 body.visiting #traybtn { display: none; }
 /* only the bottom downarrow survives in the visit (Frank 2026-12-30: "still
-   has 2 downarrows, just show bottom one?") - the top one is the row menu */
-body.visiting #rows [data-menu] { display: none; }
+   has 2 downarrows, just show bottom one?") - the top one is the row menu's
+   caret (the menuwrap's opener; the import menu keeps its own) */
+body.visiting #rows .menuwrap:not(.tagaddmenu) > button { display: none; }
 #rows.visiting input[data-want] { pointer-events: none; opacity: 0.6; }
 .tagaddmenu { margin-left: auto; }
 .tagaddrow { display: flex; gap: 3px; }

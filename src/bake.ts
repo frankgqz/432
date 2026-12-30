@@ -54,6 +54,33 @@ export async function purgeOldBakes(): Promise<void> {
   } catch { /* private mode - old entries just age out via the LRU */ }
 }
 
+// which bpm cells this device holds (Frank 2026-12-30: "which renders below
+// original and above original are downloaded") - the bake keys carry the ratio
+export async function bakeCells(): Promise<Map<string, Set<number>>> {
+  const out = new Map<string, Set<number>>();
+  try {
+    const db = await openDb();
+    await new Promise<void>((res) => {
+      const req = store(db, "readonly").openCursor();
+      req.onsuccess = () => {
+        const c = req.result;
+        if (c) {
+          const parts = String(c.key).split("|");
+          const name = parts[0];
+          const ratio = parseFloat(parts[1]);
+          if (name && Number.isFinite(ratio)) {
+            if (!out.has(name)) out.set(name, new Set<number>());
+            (out.get(name) as Set<number>).add(ratio);
+          }
+          c.continue();
+        } else res();
+      };
+      req.onerror = () => res();
+    });
+  } catch { /* private mode */ }
+  return out;
+}
+
 export async function getBake(name: string, ratio: number, srcBytes: number): Promise<Blob | null> {
   const db = await openDb();
   return new Promise((res) => {

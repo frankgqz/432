@@ -2,7 +2,7 @@ import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
 import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, type PlayItem, type Loaded } from "./player";
-import { onBake, bakeCounts, removeBakesFor } from "./bake";
+import { onBake, bakeCounts, removeBakesFor, bakeCells } from "./bake";
 // this page owns the rows, so it hands the player its LIVE list - the
 // queue then follows the checkboxes (Frank 2026-12-24)
 setQueueRefresher(() => playlistItems());
@@ -396,8 +396,15 @@ const cellProbe = new Map<string, Set<number>>();
 // one click flips EVERY ready pill (Frank 2026-12-30: "toggling ready doesn't
 // show 21·12 on ALL of the ready status pills")
 let showAllCells = false;
+let localCells = new Map<string, Set<number>>(); // downloaded on this device
+function cellsFor(t: Track): Set<number> {
+  // downloaded on this device + present on the shelf
+  const set = new Set<number>(cellProbe.get(t.id) || []);
+  for (const r of localCells.get(t.file || t.name + ".mp3") || []) set.add(r);
+  return set;
+}
 function cellsLabel(t: Track): string {
-  const set = cellProbe.get(t.id) || new Set<number>();
+  const set = cellsFor(t);
   const below = RENDER_GRID.filter((r) => r < 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
   const above = RENDER_GRID.filter((r) => r > 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
   return `${below}·${above}`;
@@ -466,7 +473,7 @@ function badgeFor(t: Track): string {
       // splits below/above the original), and every bpm cell = "rendered"
       count >= RENDER_GRID.length
         ? "rendered"
-        : showAllCells && cellProbe.has(t.id) && (cellProbe.get(t.id) as Set<number>).size > 0
+        : showAllCells && cellsFor(t).size > 0
           ? `ready ${cellsLabel(t)}`
           : "ready"
     }</button>`;
@@ -970,8 +977,12 @@ document.addEventListener("click", (e) => {
     showAllCells = !showAllCells;
     if (showAllCells) {
       cellProbe.clear();
-      const rows = state.tracks.filter((t) => t.status === "shipped" && !t.progress && (t.renders ?? 0) < RENDER_GRID.length);
-      void Promise.all(rows.map(probeCells)).then(() => renderRows());
+      void bakeCells().then((m) => {
+        localCells = m;
+        // only a PARTIAL shelf set needs a probe (0 = none, 4 = "rendered")
+        const rows = state.tracks.filter((t) => t.status === "shipped" && (t.renders ?? 0) > 0 && (t.renders ?? 0) < RENDER_GRID.length);
+        return Promise.all(rows.map(probeCells));
+      }).then(() => renderRows());
     }
     renderRows();
     return;

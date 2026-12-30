@@ -342,7 +342,10 @@ label.bake input {
 
 #counts {
   color: var(--dim);
-  font-size: 0.82rem;
+  /* Frank 2026-12-30: "the line is too big" - this rule loads after
+     library-page.css and won the cascade at 0.82rem (13.1px); keep it at the
+     tiny meta size so the two #counts rules agree */
+  font-size: 10px;
 }
 
 @media (max-width: 560px) {

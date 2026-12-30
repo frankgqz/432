@@ -444,14 +444,23 @@ function renderRows(): void {
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
   const inq = state.tracks.filter((t) => t.status === "queued" && t.requested).length;
-  // Frank 2026-12-30: "69 songs, 0 downloading, 62 shipped, x bpm rendered
-  // (all), gb (how many gb space taking up in main)"
+  // the size MOVED next to the gmail login (librarySize below) and now counts
+  // the bpm render cells too (Frank 2026-12-30: "after a render, shouldn't
+  // the MB on disk increase?")
   const renderedCells = state.tracks.reduce((s, t) => s + (t.renders ?? 0), 0)
     + [...localRenders.values()].reduce((s, n) => s + n, 0);
-  const bytes = state.tracks.reduce((s, t) => s + (t.bytes || 0), 0);
-  const size = bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} GB`
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${renderedCells} rendered`;
+}
+
+// the shelf footprint shown next to the login ("221/1gb etc"): originals +
+// the bpm render cells (each cell is an opus 256 file ~= secs x 32000 bytes;
+// the estimate tracks the disk growing after a render - exact bytes would
+// need the render job to stamp them)
+function librarySize(): string {
+  const bytes = state.tracks.reduce((s, t) =>
+    s + (t.bytes || 0) + (t.renders ?? 0) * (t.secs || 0) * 32000, 0);
+  return bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} GB`
     : `${Math.round(bytes / 1048576)} MB`;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${renderedCells} rendered \u00b7 ${size}`;
 }
 
 function render(): void { renderChips(); renderRows(); renderBar(); }
@@ -1362,8 +1371,8 @@ async function boot(): Promise<void> {
     void api("/api/me").then((m) => {
       const who = $("who");
       if (!who || !m) return;
-      const mb = Math.round((m.used || 0) / 1048576);
-      const line = m.limit ? `${mb} MB of 1 GB` : `${mb} MB`;
+      // "221/1gb etc" next to the gmail login (Frank 2026-12-30)
+      const line = `${librarySize()} / 1 GB`;
       const login = `<a class="badge open" href="/cdn-cgi/access/login">log in</a>`;
       // Frank 2026-12-30: "gmail login - allow logout" - always offer a way out
       const logoutUrl = m.logout || "/cdn-cgi/access/logout";

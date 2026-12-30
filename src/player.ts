@@ -706,7 +706,8 @@ export function initPlayer(): void {
     const app = document.getElementById("app");
     if (!app) return;
     const open = app.classList.toggle("tray-open");
-    traybtn.textContent = open ? "\u25b4" : "\u25be";
+    const arrow = document.getElementById("trayarrow");
+    if (arrow) arrow.textContent = open ? "\u25b4" : "\u25be";
     traybtn.setAttribute("aria-expanded", String(open));
   });
   // the first touch unlocks the audio path (android background playback)

@@ -62,19 +62,28 @@
   display: none;
   position: absolute;
   left: 50%;
-  bottom: -10px;
+  bottom: -12px;
   transform: translateX(-50%);
   z-index: 21;
-  padding: 1px 14px 3px;
-  font-size: 11px;
-  line-height: 1;
-  background: #131318;
-  border: 1px solid #2a2a33;
-  border-radius: 0 0 999px 999px;
-  color: rgba(244, 244, 246, 0.52);
+  width: 46px;
+  height: 18px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
   cursor: pointer;
 }
-#app.stuck .tray { display: inline-flex; }
+/* the shape is the inline SVG's two stacked paths (Frank 2026-12-30:
+   "not semicircular but rounded trapezoidal") - outer path = the outline,
+   round joins give the rounded corners */
+.trayshape { position: absolute; inset: 0; width: 100%; height: 100%; }
+#trayarrow {
+  position: relative;
+  color: rgba(244, 244, 246, 0.52);
+  font-size: 9px;
+  line-height: 18px;
+}
+#app.stuck .tray { display: inline-flex; align-items: center; justify-content: center; }
 #app.stuck.tray-open #extras {
   display: flex;
   animation: traySlide 0.22s ease;
@@ -374,9 +383,10 @@ label.bake input {
 #counts {
   color: var(--dim);
   /* Frank 2026-12-30: "the line is too big" - this rule loads after
-     library-page.css and won the cascade at 0.82rem (13.1px); keep it at the
-     tiny meta size so the two #counts rules agree */
-  font-size: 10px;
+     library-page.css and won the cascade at 0.82rem (13.1px); the two
+     #counts rules agree (slightly bigger later the same day: "that line's
+     font can be slightly bigger") */
+  font-size: 11px;
 }
 
 @media (max-width: 560px) {

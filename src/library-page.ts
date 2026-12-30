@@ -1283,9 +1283,11 @@ async function boot(): Promise<void> {
       const mb = Math.round((m.used || 0) / 1048576);
       const line = m.limit ? `${mb} MB of 1 GB` : `${mb} MB`;
       const login = `<a class="badge open" href="/cdn-cgi/access/login">log in</a>`;
+      // Frank 2026-12-30: "gmail login - allow logout" - always offer a way out
+      const logoutUrl = m.logout || "/cdn-cgi/access/logout";
       who.innerHTML = (m.email ? esc(m.email) : login)
         + ` <span class="hint">${line}</span>`
-        + (m.logout ? ` <a class="badge" href="${esc(m.logout)}">log out</a>` : "");
+        + (m.email ? ` <a class="badge" href="${esc(logoutUrl)}">log out</a>` : "");
     }).catch(() => { /* the token bar explains itself */ });
     await loadCache();
     render(); // the cache-aware badges

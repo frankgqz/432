@@ -396,6 +396,53 @@
 - ~unshipped chip removed (Frank 2026-12-28: "remove unshipped tag") -
  only ~shipped remains in the computed chips.
 
+## The bpm pre-render (server-side cells on `main`, 2026-12-29/30)
+
+ Frank's spec (verbatim): "I mean on url adding, there can be a temporal
+ render option ... opus 256 ok ... bpm 10% ... old bakes deleted yes ...
+ yes let's build". The 10% cells live on the shelf, rendered by `main`.
+ NOTE: this arc ran in the CREATION chat (bug report 12-28 snowballed);
+ handed back to craft 2026-12-30. This section is the contract.
+
+- Grid: `RENDER_GRID = [0.8, 0.9, 1.1, 1.2]` (`src/mix.ts`, mirrored in
+ `server/job.py`) — 1.00 is never a cell (the source IS the 1.00
+ cell). Window 0.8–1.2 = one tunable pair (Frank 2026-12-29: "range min
+ max should be 0.8 and 1.2 for now - this stuff I'll probably adjust
+ later").
+- FILENAME CONTRACT (must match forever): `<stem>__<NNN>.opus`, NNN =
+ `String(Math.round(ratio * 100)).padStart(3, "0")` (TS `renderName`) /
+ `"%03d" % round(r * 100)` (PY `render_stem`); stem = the master
+ filename minus extension. The client builds the name from `t.file`
+ (fallback `t.name + ".mp3"`) — a row whose `file` stem ever diverges
+ from the shelf stem 404s silently and the dots lie.
+- Engine: ffmpeg `rubberband=tempo=N` (librubberband — the same engine
+ as the client WASM; `atempo` = fallback only). opus 256
+ (`-c:a libopus -b:a 256k -ar 48000`). Only TEMPO is baked — pitch
+ stays live, so one cell serves knob + matcher.
+- Coverage law (Frank 2026-12-29, verbatim): "the check should just be
+ if the file exists not if the checkbox status. coz sometimes the file
+ is rendering checkbox on? but no file?" — `resolveRender` probes the
+ shelf (404 = real answer); the checkbox guards ONLY the speculative
+ next-song bake-ahead.
+- Play path: local bake → shelf render → software render. The knob
+ hot-swaps the matching cell INTO playback (`swapPlay`, 300 ms
+ debounce) — the dot verifies the file actually playing: green `baked`
+ = rendered file at rate 1.0 · orange `residual` = rendered file loaded
+ but stretching (flashing = a render is in flight) · grey `live` = the
+ original (stretched only when rate ≠ 1). 2nd dot = the NEXT song
+ (green = bpm rendered / amber = partial / grey = not rendered).
+- Vocabulary (Frank's words): pills `shipped` (original only) /
+ `rendered` (all 4 cells) / `rendering` (lane mid-grid) / `partial`
+ (some). Add form = `[youtube url][add]` / `[tags][bpm pre-render]`
+ (name field gone — the source names its own songs). Row menu
+ `bpm pre-render` = the render-only lane (no re-download).
+- D1 `tracks`: `temporal` + `renders` (count of cells on the shelf,
+ stamped per cell). Re-import wipes that song's stale cells.
+ Serving: `432.gqz.app` (Worker + D1) → `/audio/*` + `/render/*` →
+ `audio.gqz.app` → `main:/srv/432` + `/srv/432/renders/`.
+- Deploy chain unchanged: `npm run build` → `git push origin main` →
+ `npm run deploy` — push alone ≠ live.
+
 ## Conventions & gotchas
 - UI: row re-renders (saves, moves, the poller) carry focus + caret
  across the innerHTML swap — never re-render `#rows` without the carry

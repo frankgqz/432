@@ -98,7 +98,11 @@ export default {
         return json({ error: "bad name" }, 400);
       }
       const upstream = await fetch("https://audio.gqz.app/renders/" + encodeURIComponent(name), {
-        headers: { Authorization: "Bearer " + (env.SHELF_TOKEN || "") },
+        headers: {
+          Authorization: "Bearer " + (env.SHELF_TOKEN || ""),
+          // the pill's cell-digit probes ask for byte 0 only
+          ...(req.headers.get("range") ? { Range: req.headers.get("range") } : {}),
+        },
       });
       if (!upstream.ok) return json({ error: "shelf " + upstream.status }, upstream.status);
       return new Response(upstream.body, {

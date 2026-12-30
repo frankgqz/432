@@ -393,7 +393,9 @@ onBake((s) => { bakeRendering = s.rendering; void refreshLocalRenders(); });
 // below, 1.1/1.2 = 1/2 above, listed in speed order
 const CELL_DIGITS = new Map<number, string>([[0.8, "2"], [0.9, "1"], [1.1, "1"], [1.2, "2"]]);
 const cellProbe = new Map<string, Set<number>>();
-const showCells = new Set<string>();
+// one click flips EVERY ready pill (Frank 2026-12-30: "toggling ready doesn't
+// show 21·12 on ALL of the ready status pills")
+let showAllCells = false;
 function cellsLabel(t: Track): string {
   const set = cellProbe.get(t.id) || new Set<number>();
   const below = RENDER_GRID.filter((r) => r < 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
@@ -410,6 +412,7 @@ async function probeCells(t: Track): Promise<void> {
     try {
       const res = await fetch(`/render/${encodeURIComponent(stem + "__" + nnn + ".opus")}`, { headers: { Range: "bytes=0-0" } });
       if (res.ok) found.add(r);
+      try { await res.body?.cancel(); } catch { /* ignore */ }
     } catch { /* missing */ }
   }));
   cellProbe.set(t.id, found);
@@ -463,8 +466,8 @@ function badgeFor(t: Track): string {
       // splits below/above the original), and every bpm cell = "rendered"
       count >= RENDER_GRID.length
         ? "rendered"
-        : showCells.has(t.id) && cellProbe.has(t.id)
-          ? `ready ${cellsLabel(t)}`.trim()
+        : showAllCells && cellProbe.has(t.id) && (cellProbe.get(t.id) as Set<number>).size > 0
+          ? `ready ${cellsLabel(t)}`
           : "ready"
     }</button>`;
   }
@@ -962,13 +965,15 @@ document.addEventListener("click", (e) => {
   }
   if (d.leavevisit !== undefined) { leaveVisit(); return; }
   if (d.cells !== undefined) {
-    // toggle the cell digits (Frank 2026-12-30: "clicking ready toggles ...
-    // and clicking toggles ready cells to just say ready again")
-    const t = trackBy(String(d.cells));
-    if (t) {
-      if (showCells.has(t.id)) { showCells.delete(t.id); renderRows(); }
-      else { showCells.add(t.id); void probeCells(t).then(() => renderRows()); }
+    // the cell digits are a display mode over ALL the ready pills (Frank
+    // 2026-12-30): one click on any of them flips every one
+    showAllCells = !showAllCells;
+    if (showAllCells) {
+      cellProbe.clear();
+      const rows = state.tracks.filter((t) => t.status === "shipped" && !t.progress && (t.renders ?? 0) < RENDER_GRID.length);
+      void Promise.all(rows.map(probeCells)).then(() => renderRows());
     }
+    renderRows();
     return;
   }
   if (visit && d.want !== undefined) return; // their tick state is read only

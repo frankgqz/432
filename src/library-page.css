@@ -276,12 +276,15 @@ html, body {
 #visitbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
   display: flex; gap: 10px; align-items: center; justify-content: center;
-  padding: 5px 12px; background: rgba(12, 12, 16, 0.92);
+  padding: 9px 14px; background: rgba(12, 12, 16, 0.92);
   border-top: 1px solid #2a2a33; font-size: 11px;
 }
 #visitbar .visitpill { color: #888; white-space: nowrap; }
 body.visiting #lib { padding-bottom: 40px; }
 body.visiting #traybtn { display: none; }
+/* only the bottom downarrow survives in the visit (Frank 2026-12-30: "still
+   has 2 downarrows, just show bottom one?") - the top one is the row menu */
+body.visiting #rows [data-menu] { display: none; }
 #rows.visiting input[data-want] { pointer-events: none; opacity: 0.6; }
 .tagaddmenu { margin-left: auto; }
 .tagaddrow { display: flex; gap: 3px; }

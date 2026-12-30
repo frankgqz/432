@@ -139,13 +139,31 @@ async function renderPlList(): Promise<void> {
           x && typeof x === "object" ? String((x as { id?: string }).id || "") : String(x)),
       }));
     el.innerHTML = plCache.length
-      ? plCache.map((p, i) => `<button class="plcard" data-pl="${i}"><span class="plname">${esc(p.name)}</span><span class="plowner">${esc(p.owner || "shared")}</span></button>`).join("")
+      ? plCache.map((p, i) => {
+          // your own card is highlighted + renamable (Frank 2026-12-30)
+          const mine = !!meEmail && (p.owner || "").toLowerCase() === meEmail;
+          return `<div class="plcard${mine ? " mine" : ""}" data-pl="${i}"><span class="plname">${esc(p.name)}</span><span class="plowner">${esc(p.owner || "shared")}</span><span class="plcount">${p.ids.length} tracks</span>${mine ? `<button class="plrename" data-plrename="${i}" title="rename this playlist">✎</button>` : ""}</div>`;
+        }).join("")
       : `<div class="hint">no saved playlists yet</div>`;
   } catch { el.innerHTML = `<div class="hint">unlock to see playlists</div>`; }
 }
 $("tablib").addEventListener("click", () => { plFilter = null; setView("library"); render(); });
 $("tabpl").addEventListener("click", () => { setView("playlist"); void renderPlList(); });
 $("pllist").addEventListener("click", (e) => {
+  // rename your own playlist (Frank 2026-12-30: "a person's own playlist is
+  // highlighted and it's name can be changed")
+  const rn = (e.target as HTMLElement).closest("[data-plrename]") as HTMLElement | null;
+  if (rn) {
+    const p = plCache[Number(rn.dataset.plrename)];
+    if (!p) return;
+    const name = (prompt("playlist name", p.name) || "").trim();
+    if (!name || name === p.name) return;
+    void api("/api/playlists", { method: "POST", body: JSON.stringify({ name, ids: p.ids }) })
+      .then(() => api(`/api/playlists?name=${encodeURIComponent(p.name)}`, { method: "DELETE" }))
+      .then(() => { say("playlist renamed"); void renderPlList(); })
+      .catch(() => say("rename failed"));
+    return;
+  }
   const b = (e.target as HTMLElement).closest("[data-pl]") as HTMLElement | null;
   if (!b) return;
   const p = plCache[Number(b.dataset.pl)];
@@ -461,6 +479,8 @@ function renderRows(): void {
 // the account's storage line (Frank 2026-12-30: "my account has no 1gb
 // limit, so maybe say 456 MB / 0 GB") - limit 0 = unlimited = the admin
 let accountLimitGB = "1 GB";
+// who is logged in - the playlist cards highlight your own
+let meEmail = "";
 
 function librarySize(): string {
   const bytes = state.tracks.reduce((s, t) =>
@@ -469,19 +489,9 @@ function librarySize(): string {
     : `${Math.round(bytes / 1048576)} MB`;
 }
 
-function render(): void { renderChips(); renderRows(); renderBar(); }
+function render(): void { renderChips(); renderRows(); }
 
 // the playlist bar (Frank 2026-12-21): the selection's home + the send.
-// selected = the load ticks, and they live in the db - so the selection is
-// remembered across visits. send = the player receives the ticked songs
-// (and stages the first ready one to play).
-function renderBar(): void {
-  const sel = state.tracks.filter((t) => t.wanted);
-  const ready = sel.filter((t) => t.status === "shipped");
-  const el = $("playcount");
-  if (!el) return;
-  el.textContent = `${ready.length} / ${sel.length} / ${state.tracks.length}`;
-}
 
 function metaPill(t: Track): string {
   // one pill under the art (Frank: "time and 440 F 258 - same font, inside
@@ -495,8 +505,6 @@ function metaPill(t: Track): string {
   const parts = [t.secs ? mmss(t.secs) : "", key || "", bpm ? String(Math.round(bpm)) : "", label].filter(Boolean);
   return `<span class="badge tun${label === "432" ? " hot" : ""}">${parts.map(esc).join(" · ")}</span>`;
 }
-
-$("sendplayer").onclick = () => playPlaylist();
 
 // the big play button = "play the playlist" from idle (Frank 2026-12-22);
 // once a track is loaded it stays the ordinary play/pause toggle. one
@@ -1328,45 +1336,10 @@ function unlock(): void {
   void boot();
 }
 
-// saved playlists (Frank 2026-12-22: "let's do a save playlist feature")
-// - named snapshots of the ticked selection, stored per user in d1
-const savedSel = $("savedsel") as HTMLSelectElement;
-async function loadSaved(): Promise<void> {
-  try {
-    const data = await api("/api/playlists");
-    const cur = savedSel.value;
-    savedSel.innerHTML = `<option value="">saved</option>` +
-      (data.playlists || []).map((p: { name: string }) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
-    savedSel.value = cur;
-  } catch { /* not unlocked yet */ }
-}
-$("savebtn").onclick = () => {
-  const name = (prompt("playlist name") || "").trim();
-  if (!name) return;
-  // save {id, name, file} so apply can recover a song by name when its id
-  // drifts later (Frank 2026-12-30)
-  const ids = state.tracks.filter((t) => t.wanted)
-    .map((t) => ({ id: t.id, name: t.name, file: t.file || "" }));
-  void api("/api/playlists", { method: "POST", body: JSON.stringify({ name, ids }) })
-    .then(() => { void loadSaved(); say("playlist saved"); });
-};
-savedSel.onchange = () => {
-  const name = savedSel.value;
-  if (!name) return;
-  void api("/api/playlists").then((data) => {
-    const p = (data.playlists || []).find((x: { name: string }) => x.name === name);
-    if (!p) return;
-    void api("/api/playlists/apply", { method: "POST", body: JSON.stringify({ ids: p.ids }) })
-      .then(() => { void boot(); say("playlist loaded"); });
-  });
-};
-$("savedel").onclick = () => {
-  const name = savedSel.value;
-  if (!name || !confirm(`drop the saved playlist "${name}"?`)) return;
-  void api(`/api/playlists?name=${encodeURIComponent(name)}`, { method: "DELETE" })
-    .then(() => { savedSel.value = ""; void loadSaved(); say("playlist dropped"); });
-};
-void loadSaved();
+// named snapshots lived in the bottom bar (removed 2026-12-30 - Frank:
+// "saving playlist unintuitive, might as well put a playlist of songs
+// under a certain tag"). The ticks themselves still persist per user (the
+// playlist table) and the GLOBAL PLAYLISTS tab is the browser + renamer.
 
 // direction-aware chrome on mobile (Frank 2026-12-22): scrolling up shows
 // the player header, scrolling down shows the footer - the other tucks
@@ -1393,12 +1366,12 @@ async function boot(): Promise<void> {
     state.vocab = data.vocab;
     $("unlockbar").hidden = true;
     render();
-    void loadSaved();
     say("loaded");
     void api("/api/me").then((m) => {
       const who = $("who");
       if (!who || !m) return;
       accountLimitGB = m.limit ? "1 GB" : "0 GB";
+      meEmail = (m.email || "").toLowerCase();
       renderRows();
       const login = `<a class="badge open" href="/cdn-cgi/access/login">log in</a>`;
       // Frank 2026-12-30: "gmail login - allow logout" - always offer a way out

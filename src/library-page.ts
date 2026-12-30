@@ -444,12 +444,13 @@ function renderRows(): void {
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
   const inq = state.tracks.filter((t) => t.status === "queued" && t.requested).length;
-  // the size MOVED next to the gmail login (librarySize below) and now counts
-  // the bpm render cells too (Frank 2026-12-30: "after a render, shouldn't
-  // the MB on disk increase?")
-  const renderedCells = state.tracks.reduce((s, t) => s + (t.renders ?? 0), 0)
-    + [...localRenders.values()].reduce((s, n) => s + n, 0);
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${renderedCells} rendered`;
+  // "rendered" counts SONGS fully rendered (all cells) - the same rule as
+  // the rendered chip (Frank 2026-12-30: "only count the files that are
+  // fully rendered, so that would be 8"); the size + 1GB line lives HERE,
+  // under the library (second pass: "put the 456mb / 1gb in the line
+  // underneath the library")
+  const fully = state.tracks.filter((t) => allTags(t).includes("~rendered")).length;
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${fully} rendered \u00b7 ${librarySize()} / 1 GB`;
 }
 
 // the shelf footprint shown next to the login ("221/1gb etc"): originals +
@@ -1371,13 +1372,12 @@ async function boot(): Promise<void> {
     void api("/api/me").then((m) => {
       const who = $("who");
       if (!who || !m) return;
-      // "221/1gb etc" next to the gmail login (Frank 2026-12-30)
-      const line = `${librarySize()} / 1 GB`;
       const login = `<a class="badge open" href="/cdn-cgi/access/login">log in</a>`;
       // Frank 2026-12-30: "gmail login - allow logout" - always offer a way out
       const logoutUrl = m.logout || "/cdn-cgi/access/logout";
+      // the size + 1GB line moved to the counts line under the library
+      // (second pass: "put the 456mb / 1gb in the line underneath")
       who.innerHTML = (m.email ? esc(m.email) : login)
-        + ` <span class="hint">${line}</span>`
         + (m.email ? ` <a class="badge" href="${esc(logoutUrl)}">log out</a>` : "");
     }).catch(() => { /* the token bar explains itself */ });
     await loadCache();

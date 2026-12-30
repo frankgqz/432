@@ -203,20 +203,24 @@ function leaveVisit(): void {
   const bar = document.getElementById("visitbar");
   if (bar) bar.remove();
   document.getElementById("rows")?.classList.remove("visiting");
+  document.body.classList.remove("visiting");
   setView("library");
   render();
 }
 function paintVisitBar(): void {
-  const counts = $("counts");
+  // a subtle FOOTER (Frank 2026-12-30: "make this a footer, can be more
+  // subtle") + the tray handle is not yours to pull in someone else's
+  // library ("while in other people's playlist remove the top downarrow")
   let bar = document.getElementById("visitbar");
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "visitbar";
-    counts.parentElement!.insertBefore(bar, counts);
+    document.body.appendChild(bar);
   }
   bar.innerHTML = `<span class="visitpill">viewing ${esc(visit ? visit.user : "")}'s library - read only</span>` +
     `<button class="badge" data-leavevisit="1">back to my library</button>`;
   $("rows").classList.add("visiting");
+  document.body.classList.add("visiting");
 }
 
 function visible(t: Track): boolean {
@@ -383,6 +387,34 @@ async function refreshLocalRenders(): Promise<void> {
 let bakeRendering: string | null = null;
 onBake((s) => { bakeRendering = s.rendering; void refreshLocalRenders(); });
 
+// the bpm cell digits (Frank 2026-12-30: "ready 21·12 (middledot, to show
+// which renders below original and above original are downloaded rather
+// than 4/4)") - each cell reads as its step away from 1.0: 0.8/0.9 = 2/1
+// below, 1.1/1.2 = 1/2 above, listed in speed order
+const CELL_DIGITS = new Map<number, string>([[0.8, "2"], [0.9, "1"], [1.1, "1"], [1.2, "2"]]);
+const cellProbe = new Map<string, Set<number>>();
+const showCells = new Set<string>();
+function cellsLabel(t: Track): string {
+  const set = cellProbe.get(t.id) || new Set<number>();
+  const below = RENDER_GRID.filter((r) => r < 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
+  const above = RENDER_GRID.filter((r) => r > 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
+  return `${below}·${above}`;
+}
+async function probeCells(t: Track): Promise<void> {
+  // which cells actually sit on the shelf - the same <stem>__<NNN>.opus
+  // naming the render job stamps (NOTES.md)
+  const stem = (t.file || t.name + ".mp3").replace(/\.mp3$/i, "");
+  const found = new Set<number>();
+  await Promise.all(RENDER_GRID.map(async (r) => {
+    const nnn = String(Math.round(r * 100)).padStart(3, "0");
+    try {
+      const res = await fetch(`/render/${encodeURIComponent(stem + "__" + nnn + ".opus")}`, { headers: { Range: "bytes=0-0" } });
+      if (res.ok) found.add(r);
+    } catch { /* missing */ }
+  }));
+  cellProbe.set(t.id, found);
+}
+
 function badgeFor(t: Track): string {
   // the render phase is its own pill word (Frank 2026-12-29: "shipped (for
   // original), rendered, rendering, partial") - the row IS on the shelf
@@ -418,16 +450,22 @@ function badgeFor(t: Track): string {
     if (bakeRendering === fname) {
       return `<button class="badge shipped busy" title="pre-rendering: baking the bpm cell on this device">${count > 0 ? `rendering ${count}/${RENDER_GRID.length}` : "rendering"}</button>`;
     }
-    return `<button class="badge shipped${b === "done" ? " flash" : ""}" title="${
+    return `<button class="badge shipped${b === "done" ? " flash" : ""}" data-cells="${esc(t.id)}" title="${
       count >= RENDER_GRID.length
         ? "the original and every bpm render (shelf or baked on this device)"
         : count > 0
           ? `the original plus ${count} of ${RENDER_GRID.length} bpm renders`
           : "the original file only"
     }">${
-      // Frank's pill words (2026-12-30): "shipped" (no other render) /
-      // "shipped N/4" (N bpm renders). "rendering N/4" is handled above.
-      count > 0 ? `shipped ${count}/${RENDER_GRID.length}` : "shipped"
+      // Frank's pill words (2026-12-30, revised): the master is "ready"
+      // ("clicking grey download, does the dl/convert then the cell says
+      // ready"), a click toggles the cell digits ("ready 21·12" - middledot
+      // splits below/above the original), and every bpm cell = "rendered"
+      count >= RENDER_GRID.length
+        ? "rendered"
+        : showCells.has(t.id) && cellProbe.has(t.id)
+          ? `ready ${cellsLabel(t)}`.trim()
+          : "ready"
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
@@ -923,6 +961,16 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.leavevisit !== undefined) { leaveVisit(); return; }
+  if (d.cells !== undefined) {
+    // toggle the cell digits (Frank 2026-12-30: "clicking ready toggles ...
+    // and clicking toggles ready cells to just say ready again")
+    const t = trackBy(String(d.cells));
+    if (t) {
+      if (showCells.has(t.id)) { showCells.delete(t.id); renderRows(); }
+      else { showCells.add(t.id); void probeCells(t).then(() => renderRows()); }
+    }
+    return;
+  }
   if (visit && d.want !== undefined) return; // their tick state is read only
   if (d.addmenu !== undefined) {
     const w = el.closest(".menuwrap") as HTMLElement | null;

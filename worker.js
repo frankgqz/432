@@ -144,10 +144,12 @@ export default {
     // depend on them (Frank 2026-12-30: "stays in catalog main library, just
     // doesn't exist in their view") - made once per isolate
     if (!hiddenReady) {
-      try {
-        await db.exec("CREATE TABLE IF NOT EXISTS hidden (user TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (user, id))");
-        hiddenReady = true;
-      } catch { /* exists */ hiddenReady = true; }
+      try { await db.exec("CREATE TABLE IF NOT EXISTS hidden (user TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (user, id))"); } catch { /* exists */ }
+      // who asked for a song's bpm cells carries their weight (Frank
+      // 2026-12-30, option C: "the renderer carries the GB weight ... so
+      // some way to track who requested a specific render in the database")
+      try { await db.exec("ALTER TABLE tracks ADD COLUMN rendered_by TEXT NOT NULL DEFAULT ''"); } catch { /* exists */ }
+      hiddenReady = true;
     }
     try {
       // ---------- the library ----------
@@ -337,7 +339,7 @@ export default {
           // GB") - one shelf file, every member carries its bytes
           const tid = String(body.track.id || "");
           const used = await db.prepare(
-            "SELECT COALESCE(SUM(t.bytes + CASE WHEN t.bytes = 0 THEN t.secs * 20500 ELSE 0 END), 0) AS b FROM tracks t JOIN playlist p ON p.id = t.id WHERE p.user = ?1 AND p.wanted = 1 AND t.id != ?2",
+            "SELECT COALESCE((SELECT SUM(t.bytes + CASE WHEN t.bytes = 0 THEN t.secs * 20500 ELSE 0 END) FROM tracks t JOIN playlist p ON p.id = t.id WHERE p.user = ?1 AND p.wanted = 1 AND t.id != ?2), 0) + COALESCE((SELECT SUM(t.secs * 32000 * t.renders) FROM tracks t WHERE t.rendered_by = ?1 AND t.renders > 0 AND t.id != ?2), 0) AS b",
           ).bind(me.email, tid).first();
           const est = body.track.wanted ? (Number(body.track.secs) || 0) * 20500 : 0;
           if ((used.b || 0) + est > 1073741824) return json({ error: "1GB storage limit reached" }, 403);
@@ -432,6 +434,16 @@ export default {
             t.temporal == null ? null : (Number(t.temporal) ? 1 : 0),
             0,
           ).run();
+          // option C: stamp who asked for the cells (charged to them), and
+          // clear it when the cells go (un-render drops the files AND the
+          // weight - others fall back to live stretch until someone else
+          // requests the render)
+          if (willRender) {
+            await db.prepare("UPDATE tracks SET rendered_by = ?2 WHERE id = ?1").bind(id, me.email).run();
+          }
+          if (willUnrender) {
+            await db.prepare("UPDATE tracks SET rendered_by = '' WHERE id = ?1").bind(id).run();
+          }
           // the download door: a fresh request (progress empty) goes straight
           // to the shelf's import job - no waiting for any tick (Frank
           // 2026-12-22: "when I click download, it directly downloads")
@@ -583,7 +595,7 @@ export default {
       }
       if (url.pathname === "/api/me" && req.method === "GET") {
         const used = await db.prepare(
-          "SELECT COALESCE(SUM(t.bytes + CASE WHEN t.bytes = 0 THEN t.secs * 20500 ELSE 0 END), 0) AS b FROM tracks t JOIN playlist p ON p.id = t.id WHERE p.user = ?1 AND p.wanted = 1",
+          "SELECT COALESCE((SELECT SUM(t.bytes + CASE WHEN t.bytes = 0 THEN t.secs * 20500 ELSE 0 END) FROM tracks t JOIN playlist p ON p.id = t.id WHERE p.user = ?1 AND p.wanted = 1), 0) + COALESCE((SELECT SUM(t.secs * 32000 * t.renders) FROM tracks t WHERE t.rendered_by = ?1 AND t.renders > 0), 0) AS b",
         ).bind(me.email).first();
         return json({
           email: me.email,

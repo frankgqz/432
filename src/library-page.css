@@ -271,9 +271,17 @@ html, body {
    (Frank: "the +tag and the +<suggested> should fit all into the original
    size") */
 #rows .tagrow { display: flex; flex-wrap: wrap; align-items: center; }
-/* the visited library is OBVIOUS (Frank 2026-12-30) + its ticks are read only */
-#visitbar { display: flex; gap: 8px; align-items: center; margin: 2px 0 8px; }
-.visitpill { border: 1px solid #4a7fb5; background: rgba(74, 127, 181, 0.16); border-radius: 999px; padding: 3px 12px; font-size: 11px; white-space: nowrap; }
+/* the visited library: a subtle footer + read-only ticks (Frank 2026-12-30:
+   "make this a footer, can be more subtle" / "remove the top downarrow") */
+#visitbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; gap: 10px; align-items: center; justify-content: center;
+  padding: 5px 12px; background: rgba(12, 12, 16, 0.92);
+  border-top: 1px solid #2a2a33; font-size: 11px;
+}
+#visitbar .visitpill { color: #888; white-space: nowrap; }
+body.visiting #lib { padding-bottom: 40px; }
+body.visiting #traybtn { display: none; }
 #rows.visiting input[data-want] { pointer-events: none; opacity: 0.6; }
 .tagaddmenu { margin-left: auto; }
 .tagaddrow { display: flex; gap: 3px; }

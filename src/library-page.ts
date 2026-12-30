@@ -240,7 +240,7 @@ function badgeFor(t: Track): string {
     // "rendering can say 1/4 2/4 etc"). it rides the job's own "rendering N/4"
     // stamp (server/job.py), so it ticks up as each cell lands.
     const cell = (t.progress || "").replace(/^rendering\s*/i, "").trim();
-    return `<button class="badge shipped busy" title="${esc(t.progress || "rendering")} - each cell lands on the shelf as it finishes">${esc(cell || "rendering")}</button>`;
+    return `<button class="badge shipped busy" title="${esc(t.progress || "rendering")} - each cell lands on the shelf as it finishes">${esc(cell ? "rendering " + cell : "rendering")}</button>`;
   }
   // live progress straight from the lane (Frank 2026-12-21: "see the progress")
   if (t.progress) {
@@ -265,10 +265,10 @@ function badgeFor(t: Track): string {
           ? `in ubuntu - the original plus ${t.renders} of ${RENDER_GRID.length} bpm renders`
           : "in ubuntu - the original file only"
     }">${
-      // Frank's pill words (2026-12-29): shipped = only the original,
-      // rendered = all bpm renders, partial = some. "rendering" is handled
+      // Frank's pill words (2026-12-30): "shipped" (no other render) /
+      // "shipped N/4" (N bpm renders downloaded). "rendering N/4" is handled
       // above while the lane is on it.
-      (t.renders ?? 0) >= RENDER_GRID.length ? "rendered" : (t.renders ?? 0) > 0 ? "partial" : "shipped"
+      (t.renders ?? 0) > 0 ? `shipped ${t.renders}/${RENDER_GRID.length}` : "shipped"
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)

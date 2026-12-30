@@ -4,6 +4,10 @@ body {
   background: #0b0b0e;
   color: #ececf1;
   font-family: system-ui, -apple-system, sans-serif;
+  /* one base size = the pill font (Frank 2026-12-30: "pill font is decent" /
+     "5 different fonts in that section") - inherit now resolves to 12px, so
+     the pre-render label and friends stop floating at the 16px default */
+  font-size: 12px;
   -webkit-tap-highlight-color: transparent;
 }
 #lib {
@@ -22,7 +26,7 @@ h1 { font-size: 18px; margin: 0; letter-spacing: 0.02em; }
 .card.dropafter { box-shadow: inset 0 -2px 0 #4a7fb5; }
 .cap { font-size: 11px; color: #6b6b78; margin-bottom: 6px; }
 .hint { font-size: 11px; color: #6b6b78; }
-#counts { font-size: 11px; color: #6b6b78; }
+#counts { font-size: 10px; color: #6b6b78; }
 #libhead { display: flex; gap: 8px; }
 #libhead .tabbtn { flex: 1; text-align: center; opacity: .55; padding: 10px 14px; }
 #libhead .tabbtn.on { opacity: 1; border-color: #4a7fb5; color: #9fc0e0; }
@@ -69,7 +73,9 @@ through, just red and minus is enough") */
 .chip .n { color: #6b6b78; margin-left: 5px; font-size: 10px; }
 .chip .x { color: #6b6b78; margin-left: 6px; font-size: 10px; }
 
-#chips { display: flex; gap: 6px; flex-wrap: wrap; }
+/* the tags and the +new tag row need air between them (Frank 2026-12-30:
+   "no gap between the last line and +new tag pill, so it looks off") */
+#chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 #vocabsec, #addsec { border-top: 1px solid #1c1c22; padding-top: 10px; }
 
 .card {
@@ -149,7 +155,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
+  font-size: 10px;
   color: #6b6b78;
 }
 .brow { display: flex; gap: 4px; margin-top: 2px; flex-wrap: wrap; }
@@ -212,8 +218,8 @@ html, body {
 /* "bpm pre-render" stays on ONE line - the tag box gives up the width
    (Frank 2026-12-29: "the tag input box needs to be slightly smaller") */
 #addtags { width: 100%; min-width: 0; }
-#addsec .ck { white-space: nowrap; }
-.dur { font-size: 9.5px; color: #6b6b78; font-variant-numeric: tabular-nums; }
+#addsec .ck { white-space: nowrap; font-size: 12px; }
+.dur { font-size: 10px; color: #6b6b78; font-variant-numeric: tabular-nums; }
 .listhead {
   display: none;
 }

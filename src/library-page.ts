@@ -438,7 +438,7 @@ function renderRows(): void {
   const bytes = state.tracks.reduce((s, t) => s + (t.bytes || 0), 0);
   const size = bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} GB`
     : `${Math.round(bytes / 1048576)} MB`;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} downloading \u00b7 ${shipped} shipped \u00b7 ${renderedCells} bpm rendered \u00b7 ${size}`;
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${renderedCells} rendered \u00b7 ${size}`;
 }
 
 function render(): void { renderChips(); renderRows(); renderBar(); }

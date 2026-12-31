@@ -15,7 +15,10 @@ import { openDb } from "./library";
 // v2 (Frank 2026-12-29: "old bakes deleted yes"): the 5% grid and its cells
 // are gone - the old renders can never match the new 10% keys, so the whole
 // store is cleared once and starts over.
-export const BAKE_VERSION = 2;
+// v3 (Frank 2026-12-31: "pre-renders should be main only, not hybrid"): the
+// hybrid-era locally baked cells go too - the store now holds downloads of
+// MAIN's renders only, so a device count can never disagree with the shelf.
+export const BAKE_VERSION = 3;
 export const BAKE_LIMIT = 3 * 1024 * 1024 * 1024; // Frank 2026-12-29: "3gb"
 
 export interface Bake {
@@ -52,33 +55,6 @@ export async function purgeOldBakes(): Promise<void> {
     });
     localStorage.setItem("432.bakesPurged", String(BAKE_VERSION));
   } catch { /* private mode - old entries just age out via the LRU */ }
-}
-
-// which bpm cells this device holds (Frank 2026-12-30: "which renders below
-// original and above original are downloaded") - the bake keys carry the ratio
-export async function bakeCells(): Promise<Map<string, Set<number>>> {
-  const out = new Map<string, Set<number>>();
-  try {
-    const db = await openDb();
-    await new Promise<void>((res) => {
-      const req = store(db, "readonly").openCursor();
-      req.onsuccess = () => {
-        const c = req.result;
-        if (c) {
-          const parts = String(c.key).split("|");
-          const name = parts[0];
-          const ratio = parseFloat(parts[1]);
-          if (name && Number.isFinite(ratio)) {
-            if (!out.has(name)) out.set(name, new Set<number>());
-            (out.get(name) as Set<number>).add(ratio);
-          }
-          c.continue();
-        } else res();
-      };
-      req.onerror = () => res();
-    });
-  } catch { /* private mode */ }
-  return out;
 }
 
 export async function getBake(name: string, ratio: number, srcBytes: number): Promise<Blob | null> {

@@ -4,7 +4,7 @@
 // the old main.ts's list lived here; the rows below are the list now.
 import { Engine } from "./audio";
 import { MIX_TARGETS, MIX_BOUNDS, mixRatio, snap10, RENDER_GRID, RATIO_MIN, RATIO_MAX } from "./mix";
-import { getBake, putBake, requestBake, persistStore, pruneQueue, onBake, purgeOldBakes } from "./bake";
+import { getBake, putBake, persistStore, pruneQueue, onBake, purgeOldBakes } from "./bake";
 import { transposeKey } from "./tuning";
 import { updateTuning, updateLufs, updateAnalysis } from "./library";
 
@@ -33,7 +33,14 @@ export interface PlayItem {
   // temporal renders (Frank 2026-12-29): how many of the 10% cells the shelf
   // holds for this song - fetch them instead of baking on-device
   renders?: number;
+  progress?: string; // the job's live stamp ("rendering 2/4") = in flight
   fetchRender?: (ratio: number) => Promise<Blob | null>;
+  // main-only pre-renders (Frank 2026-12-31: "pre-renders should be main
+  // only, not hybrid" / "if I play a song at 0.9x main should bake it") -
+  // the browser never bakes, it ASKS the shelf for the missing cell
+  requestRender?: (ratio: number) => void;
+  // is this cell on the shelf? a 1-byte status probe (the check is the file)
+  hasRender?: (ratio: number) => Promise<boolean>;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -129,7 +136,8 @@ function paintNextDot(): void {
   if (!nxt) return put("", ""); // hidden = nothing queued behind
   const n = nxt.renders ?? 0;
   // orange flashing = the next song's render is in flight (the bake queue)
-  if (bakeRendering === nxt.name) return put("partial pending", "next song: a render is in flight");
+  // a render in flight = the row's job stamp (main-only, Frank 2026-12-31)
+  if (bakeRendering === nxt.name || (nxt.progress || "").startsWith("rendering")) return put("partial pending", "next song: a render is in flight");
   // shelf truth first - metadata only, never a fetch
   if (n >= RENDER_GRID.length) return put("ready", "next song: bpm rendered (ready)");
   // green flashing = the next song is downloading (not on this device yet)
@@ -145,9 +153,11 @@ function paintNextDot(): void {
     };
     const hit = nextDotCache.get(key);
     if (hit !== undefined) return finish(hit);
-    return getBake(nxt.name, ratio, got.blob.size).then((b) => {
-      nextDotCache.set(key, !!b);
-      finish(!!b);
+    // main truth: does the SHELF hold this cell (1-byte probe), never the
+    // device cache - the dots describe the library (Frank 2026-12-31)
+    return (nxt.hasRender ? nxt.hasRender(ratio) : Promise.resolve(false)).then((b) => {
+      nextDotCache.set(key, b);
+      finish(b);
     });
   }).catch(() => put("", ""));
 }
@@ -213,7 +223,7 @@ function wantRatio(bpm: number | null | undefined): number {
   return mixIdx ? mixRatio(bpm, MIX_TARGETS[mixIdx - 1], MIX_BOUNDS[bandIdx]) : snap10(engine.tempo);
 }
 
-function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): void {
+function ensureBake(name: string, blob: Blob, ratio: number): void {
   if (Math.abs(ratio - 1) < 1e-9) return;
   // THE CHECK IS THE FILE (Frank 2026-12-29: "the check should just be if
   // the file exists not if the checkbox status. coz sometimes the file is
@@ -224,7 +234,9 @@ function ensureBake(name: string, blob: Blob, ratio: number, urgent = false): vo
   void getBake(name, ratio, blob.size).then((b) => {
     if (b) return;
     const it = items.find((x) => x.name === name);
-    const soft = (): void => requestBake(name, blob, ratio, urgent);
+    // main-only (Frank 2026-12-31): no on-device baking - ask the shelf to
+    // make the cell; playback stays live-stretched until it lands
+    const soft = (): void => { it?.requestRender?.(ratio); };
     if (it?.fetchRender) {
       void it.fetchRender(ratio).then((remote) => {
         if (remote) void putBake(name, ratio, blob.size, remote);
@@ -272,7 +284,7 @@ function armBakeSchedule(it: PlayItem, got: Loaded, ratio: number): void {
     // current's job arrived first and the queue took it. queue the
     // DEADLINE job first, and only ask for the current song's own replay
     // bake AFTER it has landed.
-    bakeAhead(true).then(() => {
+    bakeAhead().then(() => {
       if (stillCurrent()) ensureBake(name, got.blob, ratio);
     });
   }, SETTLE_MS);
@@ -285,7 +297,7 @@ function armBakeSchedule(it: PlayItem, got: Loaded, ratio: number): void {
 // sequence behind it. THIS is the speculative work the pre-render checkbox
 // guards (Frank 2026-12-29: the play path's own fallback is file-checked,
 // not checkbox-checked).
-function bakeAhead(urgent = false): Promise<void> {
+function bakeAhead(): Promise<void> {
   if (!bakeOn) return Promise.resolve();
   const nxt = items[(index + 1) % items.length];
   if (!nxt || !nxt.cached?.()) return Promise.resolve();
@@ -294,7 +306,7 @@ function bakeAhead(urgent = false): Promise<void> {
   if ((nxt.renders ?? 0) > 0) return Promise.resolve();
   return nxt.load().then((got) =>
     getBake(nxt.name, wantRatio(got.bpm), got.blob.size).then((b) => {
-      if (!b) requestBake(nxt.name, got.blob, wantRatio(got.bpm), urgent);
+      if (!b) nxt.requestRender?.(wantRatio(got.bpm));
     })
   ).catch(() => { /* no bake, no harm */ });
 }
@@ -325,7 +337,7 @@ function scheduleCurrentBake(): void {
     // playing song's request landed first (Frank: "still sometimes
     // rendering the playing song not the next").
     const ratio = snap10(engine.tempo);
-    bakeAhead(true).then(() => {
+    bakeAhead().then(() => {
       // by NAME (the object identity dies if refreshQueue rebuilds items)
       if (items[index]?.name === it.name) ensureBake(it.name, g.blob, ratio);
     });
@@ -417,7 +429,7 @@ engine.onTail = (wall) => {
       // this IS the next song and it plays in seconds - urgent, so it never
       // sits behind the current song's opportunistic bake. play path =
       // file-checked, never checkbox-checked (Frank 2026-12-29)
-      if (!bake) ensureBake(items[want].name, got.blob, ratio, true);
+      if (!bake) ensureBake(items[want].name, got.blob, ratio);
     }).catch(() => { armedIdx = -1; });
   }
 };
@@ -795,7 +807,7 @@ export function initPlayer(): void {
       if (it && g) {
         // next-first, then this song's own replay (was current-first = the
         // "renders the playing song" bug Frank hit on toggle)
-        bakeAhead(true).then(() => {
+        bakeAhead().then(() => {
           // by NAME (the object identity dies if refreshQueue rebuilds items)
           if (bakeOn && items[index]?.name === it.name) ensureBake(it.name, g.blob, wantRatio(g.bpm));
         });

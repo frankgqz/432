@@ -2,7 +2,7 @@ import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
 import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, type PlayItem, type Loaded } from "./player";
-import { onBake, bakeCounts, removeBakesFor, bakeCells } from "./bake";
+import { removeBakesFor } from "./bake";
 // this page owns the rows, so it hands the player its LIVE list - the
 // queue then follows the checkboxes (Frank 2026-12-24)
 setQueueRefresher(() => playlistItems());
@@ -271,10 +271,10 @@ function virtTags(t: Track): string[] {
   // "~unshipped" removed (Frank 2026-12-28: "remove unshipped tag") - only
   // the positive status stays
   const out: string[] = t.status === "shipped" ? ["~shipped"] : [];
-  // "rendered" = every bpm cell exists (shelf or baked here) - the same
-  // N/4 count the pill reads (Frank 2026-12-30)
-  const fname = t.file || t.name + ".mp3";
-  const cells = Math.max(t.renders ?? 0, localRenders.get(fname) ?? 0);
+  // "rendered" = every bpm cell exists ON THE SHELF (Frank 2026-12-31:
+  // "pre-renders should be main only, not hybrid") - the same count the pill
+  // reads
+  const cells = t.renders ?? 0;
   if (cells >= RENDER_GRID.length) out.push("~rendered");
   if (t.wanted) out.push("~playlist");
   const k = (t.key || "").trim();
@@ -371,21 +371,9 @@ function renderChips(): void {
 // would wipe a DOM-only state mid-measure
 const voteBusy = new Map<string, "busy" | "done" | "fail">();
 
-// local bakes (this device) folded into the pill count - playing through a
-// playlist bakes renders the shelf count never sees (Frank 2026-12-30)
-const localRenders = new Map<string, number>();
-async function refreshLocalRenders(): Promise<void> {
-  try {
-    const m = await bakeCounts();
-    localRenders.clear();
-    for (const [k, v] of m) localRenders.set(k, v);
-    render();
-  } catch { /* ignore */ }
-}
-// the song currently being pre-rendered on-device (Frank 2026-12-30: the
-// pre-render should light the library pill too, not leave it "shipped")
-let bakeRendering: string | null = null;
-onBake((s) => { bakeRendering = s.rendering; void refreshLocalRenders(); });
+// pre-renders live on MAIN only (Frank 2026-12-31: "pre-renders should be
+// main only, not hybrid") - the device cache holds downloads of the shelf's
+// cells, never renders of its own, so no local count folds into the pills
 
 // the bpm cell digits (Frank 2026-12-30: "ready 21·12 (middledot, to show
 // which renders below original and above original are downloaded rather
@@ -394,14 +382,14 @@ onBake((s) => { bakeRendering = s.rendering; void refreshLocalRenders(); });
 const CELL_DIGITS = new Map<number, string>([[0.8, "2"], [0.9, "1"], [1.1, "1"], [1.2, "2"]]);
 const cellProbe = new Map<string, Set<number>>();
 // one click flips EVERY ready pill (Frank 2026-12-30: "toggling ready doesn't
-// show 21·12 on ALL of the ready status pills")
-let showAllCells = false;
-let localCells = new Map<string, Set<number>>(); // downloaded on this device
+// show 21·12 on ALL of the ready status pills") and the preference sticks
+// (Frank 2026-12-31: "if I press the ready toggle on 1 pill, I want it to
+// impact all pills, and remember that prefrence")
+let showAllCells = localStorage.getItem("432.digits") === "1";
+const renderKicked = new Set<string>(); // (song, ratio) asks already sent to main
 function cellsFor(t: Track): Set<number> {
-  // downloaded on this device + present on the shelf
-  const set = new Set<number>(cellProbe.get(t.id) || []);
-  for (const r of localCells.get(t.file || t.name + ".mp3") || []) set.add(r);
-  return set;
+  // main truth only (Frank 2026-12-31): which cells the SHELF holds
+  return new Set<number>(cellProbe.get(t.id) || []);
 }
 function cellsLabel(t: Track): string {
   const set = cellsFor(t);
@@ -453,16 +441,11 @@ function badgeFor(t: Track): string {
     if (b === "fail") {
       return `<button class="badge shipped oops" title="could not measure - tap re-analyze to try again">failed</button>`;
     }
-    const fname = t.file || t.name + ".mp3";
-    const count = Math.max(t.renders ?? 0, localRenders.get(fname) ?? 0);
-    // the on-device pre-render lights the pill too (Frank 2026-12-30) - while
-    // this song bakes its bpm cell, show "rendering N/4", not "shipped"
-    if (bakeRendering === fname) {
-      return `<button class="badge shipped busy" title="pre-rendering: baking the bpm cell on this device">${count > 0 ? `rendering ${count}/${RENDER_GRID.length}` : "rendering"}</button>`;
-    }
+    // the shelf's file truth only (Frank 2026-12-31: main-only pre-renders)
+    const count = t.renders ?? 0;
     return `<button class="badge shipped${b === "done" ? " flash" : ""}" data-cells="${esc(t.id)}" title="${
       count >= RENDER_GRID.length
-        ? "the original and every bpm render (shelf or baked on this device)"
+        ? "the original and every bpm render (on the shelf)"
         : count > 0
           ? `the original plus ${count} of ${RENDER_GRID.length} bpm renders`
           : "the original file only"
@@ -532,7 +515,7 @@ function renderRows(): void {
               ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again (this device)">re-analyze</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-svotes="${esc(t.id)}" title="measure key, bpm and loudness again (the server, librosa)">re-analyze (server)</button>` : ""}
               ${t.status === "shipped" && (t.renders ?? 0) < RENDER_GRID.length ? `<button class="badge" data-render="${esc(t.id)}" title="render every bpm cell (0.8-1.2) on the server - playback never stretches">bpm pre-render</button>` : ""}
-              ${Math.max(t.renders ?? 0, localRenders.get(t.file || t.name + ".mp3") ?? 0) > 0 ? `<button class="badge" data-unrender="${esc(t.id)}" title="deletes the bpm renders">unrender</button>` : ""}
+              ${(t.renders ?? 0) > 0 ? `<button class="badge" data-unrender="${esc(t.id)}" title="deletes the bpm renders">unrender</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-undl="${esc(t.id)}" title="frees the space - the row stays and can be downloaded again">undownload</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rm="${esc(t.id)}" title="removes it from your playlist; the file stays while others have it">remove</button>
@@ -691,10 +674,36 @@ function toPlayItem(t: Track): PlayItem {
     // dot) - the play path probes the file itself (Frank 2026-12-29: "the
     // check should just be if the file exists not if the checkbox status")
     renders: t.renders ?? 0,
+    progress: t.progress || "",
     fetchRender: async (ratio: number): Promise<Blob | null> => {
       const tok = localStorage.getItem(TK) || "";
       const r = await fetch("/render/" + encodeURIComponent(renderName(fname, ratio)), { headers: authH(tok) });
       return r.ok ? r.blob() : null;
+    },
+    // no cell on the shelf for a tempo you play? ask MAIN to bake it - the
+    // browser never renders (Frank 2026-12-31: "pre-renders should be main
+    // only, not hybrid" / "if I play a song at 0.9x main should bake it")
+    requestRender: (ratio: number): void => {
+      const key = t.id + "|" + ratio;
+      if (renderKicked.has(key) || (t.progress || "").length > 0) return;
+      renderKicked.add(key);
+      void api("/api/library", {
+        method: "POST",
+        body: JSON.stringify({ track: t, render: true, ratios: [ratio] }),
+      }).then(() => {
+        say("asked main to render the " + Math.round(ratio * 100) + "% variant");
+        startPolling();
+      }).catch(() => renderKicked.delete(key));
+    },
+    hasRender: async (ratio: number): Promise<boolean> => {
+      const tok = localStorage.getItem(TK) || "";
+      try {
+        const r = await fetch("/render/" + encodeURIComponent(renderName(fname, ratio)), {
+          headers: { ...authH(tok), Range: "bytes=0-0" },
+        });
+        try { await r.body?.cancel(); } catch { /* ignore */ }
+        return r.ok;
+      } catch { return false; }
     },
     load: async (): Promise<Loaded> => {
       const got = await ensureAudio(fname);
@@ -975,14 +984,12 @@ document.addEventListener("click", (e) => {
     // the cell digits are a display mode over ALL the ready pills (Frank
     // 2026-12-30): one click on any of them flips every one
     showAllCells = !showAllCells;
+    try { localStorage.setItem("432.digits", showAllCells ? "1" : "0"); } catch { /* private mode */ }
     if (showAllCells) {
       cellProbe.clear();
-      void bakeCells().then((m) => {
-        localCells = m;
-        // only a PARTIAL shelf set needs a probe (0 = none, 4 = "rendered")
-        const rows = state.tracks.filter((t) => t.status === "shipped" && (t.renders ?? 0) > 0 && (t.renders ?? 0) < RENDER_GRID.length);
-        return Promise.all(rows.map(probeCells));
-      }).then(() => renderRows());
+      // only a PARTIAL shelf set needs a probe (0 = none, 4 = "rendered")
+      const rows = state.tracks.filter((t) => t.status === "shipped" && (t.renders ?? 0) > 0 && (t.renders ?? 0) < RENDER_GRID.length);
+      void Promise.all(rows.map(probeCells)).then(() => renderRows());
     }
     renderRows();
     return;
@@ -1209,7 +1216,6 @@ document.addEventListener("click", (e) => {
           say("deleting the bpm renders");
           t.renders = 0;
           await removeBakesFor(f);
-          await refreshLocalRenders();
           render();
         })
         .catch(() => say("unrender request failed"));

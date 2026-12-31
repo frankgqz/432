@@ -452,7 +452,13 @@ export default {
           // to the shelf's import job - no waiting for any tick (Frank
           // 2026-12-22: "when I click download, it directly downloads")
           if (willKick || willRender || willUnrender) {
-            kicked.push({ ...t, id, renderOnly: willRender, unrenderOnly: willUnrender });
+            // ratios = a single-cell render ask (a play at that tempo);
+            // absent = the whole grid (Frank 2026-12-31: "if I play a song
+            // at 0.9x main should bake it")
+            const ratios = Array.isArray(body.ratios)
+              ? body.ratios.filter((r) => typeof r === "number" && isFinite(r)).slice(0, 4)
+              : null;
+            kicked.push({ ...t, id, renderOnly: willRender, unrenderOnly: willUnrender, ratios });
           }
         }
         if (kicked.length) {
@@ -465,9 +471,10 @@ export default {
               },
               body: JSON.stringify({
                 track: t,
-                token: env.LIBRARY_TOKEN || "",
+                token: *** || "",
                 render_only: t.renderOnly === true,
                 unrender_only: t.unrenderOnly === true,
+                ratios: Array.isArray(t.ratios) && t.ratios.length ? t.ratios : null,
               }),
             }).catch(() => {}),
           )));

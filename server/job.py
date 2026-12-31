@@ -137,16 +137,30 @@ def clear_renders(master):
 # "the check should just be if the file exists not if the checkbox status")
 # - stamp after every cell, so the row's render count tracks what actually
 # landed even if the job dies mid-grid. the pill reads this live.
-def render_grid(master, progress, stamp=None):
+def render_files(master):
+    # the cells actually on the shelf - the FILE TRUTH (Frank 2026-12-29:
+    # "the check should just be if the file exists not if the checkbox status")
+    rdir = os.path.join(SHELF, "renders")
+    if not os.path.isdir(rdir):
+        return []
+    return sorted(glob.glob(os.path.join(rdir, render_stem(master) + "__*.opus")))
+
+
+def render_grid(master, progress, stamp=None, ratios=None):
     # tempo=N plays at N× speed with pitch intact - same contract as the
-    # client's RubberBand bake (verified: tempo=2 halves the duration)
+    # client's RubberBand bake (verified: tempo=2 halves the duration).
+    # ratios=None = the whole grid, rebuilt from scratch; a list = just
+    # those cells added to what the shelf already holds (Frank 2026-12-31:
+    # "if I play a song at 0.9x main should bake it" - one cell at a time,
+    # so 1/4 and 2/4 are real, visible states)
     rdir = os.path.join(SHELF, "renders")
     os.makedirs(rdir, exist_ok=True)
-    clear_renders(master)
+    if ratios is None:
+        clear_renders(master)
     stem = render_stem(master)
     made = 0
-    for i, r in enumerate(RENDER_GRID):
-        progress("rendering %d/%d" % (i + 1, len(RENDER_GRID)))
+    for r in (ratios or RENDER_GRID):
+        progress("rendering %d/%d" % (len(render_files(master)) + 1, len(RENDER_GRID)))
         out = os.path.join(rdir, "%s__%03d.opus" % (stem, round(r * 100)))
         af = "rubberband=tempo=%.2f" % r
         rr = run(["ffmpeg", "-y", "-i", master, "-vn", "-af", af,
@@ -158,7 +172,7 @@ def render_grid(master, progress, stamp=None):
         if rr.returncode == 0:
             made += 1
             if stamp:
-                stamp(made)
+                stamp(len(render_files(master)))
         else:
             print("render %.2f failed: %s" % (r, (rr.stderr or "")[-160:]), flush=True)
     return made
@@ -250,14 +264,25 @@ def main(payload):
         master = os.path.join(SHELF, str(t.get("file") or ""))
         if not t.get("file") or not os.path.isfile(master):
             raise RuntimeError("no shelf file to render")
-        clear_renders(master)
-        t["renders"] = 0
+        # a ratio list = just those cells (a play at 0.9 asks for the 0.9
+        # cell only); no list = the whole grid, rebuilt from scratch
+        want = payload.get("ratios") or None
+        ratios = None
+        if want:
+            codes = {round(float(x) * 100) for x in want}
+            ratios = [x for x in RENDER_GRID if round(x * 100) in codes] or None
+        if ratios is None:
+            clear_renders(master)
+            t["renders"] = 0
+        else:
+            t["renders"] = len(render_files(master))
         report()
 
         def stamp(n):
             t["renders"] = n
             report()
-        t["renders"] = render_grid(master, progress, stamp)
+        render_grid(master, progress, stamp, ratios)
+        t["renders"] = len(render_files(master))
         t["progress"] = ""
         report()
         print("rendered: %d cells" % t["renders"], flush=True)

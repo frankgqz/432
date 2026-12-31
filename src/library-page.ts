@@ -898,7 +898,7 @@ function inFlight(): boolean {
   // PREFIX match, not exact: the badge now reads "downloading 40%" and an
   // exact test stopped the poller mid-download (Frank 2026-12-25: "downloading
   // no % yet") - the badge froze before the percent ever landed
-  return Date.now() < expectUntil || state.tracks.some((t) => {
+  return Date.now() < expectUntil || flight.size > 0 || state.tracks.some((t) => {
     const p = t.progress || "";
     // "rendering k/N" is a live lane phase too (Frank 2026-12-29) - without
     // it the poller stopped mid-render and the pill froze
@@ -906,8 +906,7 @@ function inFlight(): boolean {
   });
 }
 
-async function pollTick(): Promise<void> {
-  if (!inFlight()) { pollTimer = 0; return; }
+async function pollRefresh(): Promise<void> {
   try {
     const data = await api("/api/library");
     const byId = new Map(state.tracks.map((t) => [t.id, t]));
@@ -948,6 +947,18 @@ async function pollTick(): Promise<void> {
     }
     render();
   } catch { /* offline for a moment - the next tick retries */ }
+}
+
+async function pollTick(): Promise<void> {
+  if (!inFlight()) {
+    // one LAST refresh while a kick is outstanding: the job's final state is
+    // what clears the top flash (Frank 2026-12-31: "light is flashing but in
+    // the library there's no indicator ... it's already finished rendering")
+    if (flight.size) await pollRefresh();
+    pollTimer = 0;
+    return;
+  }
+  await pollRefresh();
   pollTimer = window.setTimeout(pollTick, 3000);
 }
 

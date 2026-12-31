@@ -99,6 +99,10 @@ const renderFlight = new Map<string, "queued" | "active">();
 export function setRenderFlight(name: string, on: boolean, phase: "queued" | "active" = "active"): void {
   if (on) renderFlight.set(name, phase); else renderFlight.delete(name);
   paintBakeQ();
+  // a render landed or started: the next-song dot must re-ask (Frank
+  // 2026-12-31: "2nd light hasn't turned green") - its probe cache used to
+  // outlive the render
+  nextDotCache.clear();
   try { paintDot(); paintNextDot(); } catch { /* boot: not ready yet */ }
 }
 // the pre-render line under the title (Frank 2026-12-31: "previously it was

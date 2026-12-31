@@ -471,7 +471,7 @@ export default {
               },
               body: JSON.stringify({
                 track: t,
-                token: *** || "",
+                token: env.LIBRARY_TOKEN || "",
                 render_only: t.renderOnly === true,
                 unrender_only: t.unrenderOnly === true,
                 ratios: Array.isArray(t.ratios) && t.ratios.length ? t.ratios : null,

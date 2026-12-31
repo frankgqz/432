@@ -156,6 +156,9 @@ export default {
       // the source stream's bitrate (Frank 2026-12-31: "indicate which songs
       // are 256") - Premium 774 (~256k) vs the standard ~130k one
       try { await db.exec("ALTER TABLE tracks ADD COLUMN srcKbps INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
+      // does youtube OFFER the Premium 256k stream for the url (Frank
+      // 2026-12-31: "a way to show 256 available") - probe answer, 0 = unknown/no
+      try { await db.exec("ALTER TABLE tracks ADD COLUMN avail256 INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
       hiddenReady = true;
     }
     try {
@@ -165,7 +168,7 @@ export default {
         // playlist (the shared catalog - never a copy), minus your hidden rows
         const tracks = await db.prepare(
           "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, " +
-            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps FROM tracks " +
+            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps, avail256 FROM tracks " +
             "WHERE id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (" +
             (me.admin ? "1=1" : "owner = '' OR owner = ?1 OR id IN (SELECT id FROM playlist WHERE user = ?1)") +
             ") ORDER BY ord, added_at, name",
@@ -180,7 +183,9 @@ export default {
           tracks: tracks.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []), ...JSON.parse(r.tags || "[]")],
+            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []),
+              ...(Number(r.avail256) > 0 && Number(r.srcKbps) < 250 ? ["256 available"] : []),
+              ...JSON.parse(r.tags || "[]")],
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
@@ -200,6 +205,7 @@ export default {
             bpm: r.bpm ?? null,
             lufs: r.lufs ?? null,
             srcKbps: r.srcKbps || 0,
+            avail256: r.avail256 || 0,
             // temporal (Frank 2026-12-29): the add-time "temporal render" ask,
             // and how many of the 10% cells the shelf actually holds (the
             // pill's "origin" vs "rendered" words read this)
@@ -246,7 +252,9 @@ export default {
           tracks: rows.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []), ...JSON.parse(r.tags || "[]")],
+            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []),
+              ...(Number(r.avail256) > 0 && Number(r.srcKbps) < 250 ? ["256 available"] : []),
+              ...JSON.parse(r.tags || "[]")],
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
@@ -268,6 +276,7 @@ export default {
             temporal: r.temporal || 0,
             renders: r.renders || 0,
             srcKbps: r.srcKbps || 0,
+            avail256: r.avail256 || 0,
           })),
         });
       }
@@ -306,7 +315,8 @@ export default {
                 // the temporal-render stamp (job.py): how many 10% cells now
                 // live on the shelf - only ever written by the lane
                 "renders = COALESCE(?12, renders), " +
-                "srcKbps = COALESCE(?13, srcKbps) " +
+                "srcKbps = COALESCE(?13, srcKbps), " +
+                "avail256 = COALESCE(?14, avail256) " +
                 "WHERE id = ?1",
             ).bind(
               id,
@@ -322,6 +332,7 @@ export default {
               t.lufs == null ? null : Number(t.lufs),
               t.renders == null ? null : Number(t.renders),
               t.srcKbps == null ? null : Number(t.srcKbps),
+              t.avail256 == null ? null : Number(t.avail256),
             ).run();
           }
           return json({ saved: jrows.length });
@@ -411,6 +422,9 @@ export default {
           const willRender = body.render === true && t.status === "shipped" && !t.progress && !!t.file;
           // unrender (Frank 2026-12-30: "unrender \u2192 deletes the bpm renders")
           const willUnrender = body.unrender === true && t.status === "shipped" && !t.progress && !!t.file;
+          // 256-availability probe (Frank 2026-12-31: "a way to show 256
+          // available") - metadata only: asks youtube what streams exist
+          const willProbe256 = body.probe256 === true && t.status === "shipped" && !t.progress && !!(t.link || t.origUrl || t.url);
           const willKick = body.kick === true && t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
           if (willKick) {
             const official = await officialTitle(String(t.link || t.origUrl || t.url || ""));
@@ -458,14 +472,14 @@ export default {
           // the download door: a fresh request (progress empty) goes straight
           // to the shelf's import job - no waiting for any tick (Frank
           // 2026-12-22: "when I click download, it directly downloads")
-          if (willKick || willRender || willUnrender) {
+          if (willKick || willRender || willUnrender || willProbe256) {
             // ratios = a single-cell render ask (a play at that tempo);
             // absent = the whole grid (Frank 2026-12-31: "if I play a song
             // at 0.9x main should bake it")
             const ratios = Array.isArray(body.ratios)
               ? body.ratios.filter((r) => typeof r === "number" && isFinite(r)).slice(0, 4)
               : null;
-            kicked.push({ ...t, id, renderOnly: willRender, unrenderOnly: willUnrender, ratios });
+            kicked.push({ ...t, id, renderOnly: willRender, unrenderOnly: willUnrender, probe256: willProbe256, ratios });
           }
         }
         if (kicked.length) {
@@ -481,6 +495,7 @@ export default {
                 token: env.LIBRARY_TOKEN || "",
                 render_only: t.renderOnly === true,
                 unrender_only: t.unrenderOnly === true,
+                probe_256: t.probe256 === true,
                 ratios: Array.isArray(t.ratios) && t.ratios.length ? t.ratios : null,
               }),
             }).catch(() => {}),

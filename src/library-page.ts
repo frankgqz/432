@@ -313,6 +313,10 @@ const COMPUTED: Array<[string, string]> = [
   ["~playlist", "playlist"],
   ["~shipped", "shipped"],
   ["~rendered", "rendered"],
+  // the source-quality tags (Frank 2026-12-31): "256kbps" = the file IS the
+  // Premium source, "256 available" = youtube offers it but this file is
+  // the standard one (row menu -> "check 256" asks)
+  ["256kbps", "256kbps"], ["256 available", "256 available"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
   ["~bpm", "bpm"],
@@ -545,6 +549,7 @@ function renderRows(): void {
               ${t.status === "shipped" ? `<button class="badge" data-svotes="${esc(t.id)}" title="measure key, bpm and loudness again (the server, librosa)">re-analyze (server)</button>` : ""}
               ${t.status === "shipped" && (t.renders ?? 0) < RENDER_GRID.length ? `<button class="badge" data-render="${esc(t.id)}" title="render every bpm cell (0.8-1.2) on the server - playback never stretches">bpm pre-render</button>` : ""}
               ${(t.renders ?? 0) > 0 ? `<button class="badge" data-unrender="${esc(t.id)}" title="deletes the bpm renders">unrender</button>` : ""}
+              ${t.status === "shipped" ? `<button class="badge" data-probe256="${esc(t.id)}" title="ask youtube whether a 256 kbps variant exists - metadata only, no download">check 256</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-undl="${esc(t.id)}" title="frees the space - the row stays and can be downloaded again">undownload</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rm="${esc(t.id)}" title="removes it from your playlist; the file stays while others have it">remove</button>
@@ -1257,6 +1262,18 @@ document.addEventListener("click", (e) => {
       void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, render: true }) })
         .then(() => { say("rendering the bpm cells on the server"); startPolling(); render(); })
         .catch(() => say("render request failed"));
+    }
+    return;
+  }
+  if (d.probe256 !== undefined) {
+    // 256 available (Frank 2026-12-31: "a way to show 256 available") -
+    // the shelf asks youtube's format list; the answer lands as the
+    // "256 available" tag + chip
+    const t = trackBy(d.probe256);
+    if (t && t.status === "shipped" && !t.progress) {
+      void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, probe256: true }) })
+        .then(() => { say("checking for a 256 variant"); startPolling(); render(); })
+        .catch(() => say("256 check failed"));
     }
     return;
   }

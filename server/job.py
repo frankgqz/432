@@ -300,6 +300,34 @@ def main(payload):
     # render-only pass (Frank 2026-12-29: "an option in dropdown to render
     # the temporal ones") - the shelf master already exists; produce its
     # bpm cells and nothing else. no download, no convert, no analyze.
+    # 256-availability probe (Frank 2026-12-31: "a way to show 256
+    # available") - a metadata-only format list: does youtube offer the
+    # Premium ~256k stream (format 774) for this url? no download.
+    if payload.get("probe_256"):
+        url = fetch_url(t)
+        live = None
+        try:
+            live = fetch_jar()
+        except Exception:
+            live = None
+        args = ["yt-dlp", "--list-formats", "--no-playlist", "--remote-components", "ejs:npm",
+                "--socket-timeout", "30", "--retries", "3", *cookie_args(), url]
+        if live:
+            fresh = "/tmp/cookies-probe.txt"
+            with open(fresh, "w", encoding="utf-8") as f:
+                f.write(live)
+            args = swap_cookie(args, fresh)
+        r = run_stream([args[0], "--proxy", PROXY] + args[1:]) if PROXY else run_stream(args)
+        if (r is None or r.returncode != 0) and PROXY:
+            print("straw down - probe direct", flush=True)
+            r = run_stream(args)
+        out = ((r.stdout or "") + yerr(r)) if r else ""
+        t["avail256"] = 1 if re.search(r"^774\s", out, re.M) else 0
+        t["progress"] = ""
+        report()
+        print("probe 256: %s (%s)" % ("available" if t["avail256"] else "no", url[:60]), flush=True)
+        return
+
     if payload.get("render_only"):
         master = os.path.join(SHELF, str(t.get("file") or ""))
         if not t.get("file") or not os.path.isfile(master):

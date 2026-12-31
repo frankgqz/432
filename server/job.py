@@ -69,35 +69,44 @@ JAR_DOOR = os.environ.get("JAR_URL", "http://172.17.0.1:18877/jar")
 EXPECT_ACCOUNT = os.environ.get("EXPECT_ACCOUNT", "headingley")
 
 
+TEST_VIDEO = "dQw4w9WgXcQ"  # rick astley - known to hold the 256k stream
+
+
 def jar_identity(jar):
-    """who IS this jar? best-effort read of the signed-in youtube account -
-    the hard signal is LOGGED_IN, the name comes from the page's own strings
-    (Frank 2026-12-31: the app must KNOW which account it imports as)."""
+    """who IS this jar? proven by CAPABILITY, never by scraping (Frank
+    2026-12-31: the app must KNOW which account it imports as). The
+    LOGGED_IN page flag is a LIAR for non-browser requests (proved
+    2026-01-01: a healthy premium replay still renders false), so this
+    asks the only question that matters - does the known-premium test
+    video show format 774 through this jar?"""
     try:
-        h = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Cookie": ""}
-        for ln in jar.splitlines():
-            if ln.startswith("#") or not ln.strip():
-                continue
-            p = ln.split(chr(9))
-            if len(p) >= 7 and p[5] in ("SID", "HSID", "SSID", "APISID", "SAPISID", "LOGIN_INFO", "VISITOR_INFO1_LIVE"):
-                h["Cookie"] += p[5] + "=" + p[6] + "; "
-        # DIRECT, never the straw: urllib cannot speak socks5h (the probe
-        # answered "jar identity: unknown (probe failed)" at every import -
-        # job.log 2026-01-01), and the login state is cookie truth: the ip
-        # the page is fetched from does not change LOGGED_IN
-        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        html = op.open(urllib.request.Request("https://www.youtube.com/", headers=h), timeout=20).read().decode("utf-8", "replace")
+        path = "/tmp/identity-jar.txt"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(jar)
+        cmd = ["yt-dlp", "--cookies", path, "-x", "--list-formats",
+               "--socket-timeout", "20", "--retries", "2",
+               "--remote-components", "ejs:npm"]
+        if PROXY:
+            cmd += ["--proxy", PROXY]
+        cmd.append("https://www.youtube.com/watch?v=" + TEST_VIDEO)
+        out = ""
+        for attempt in range(3):
+            # the bot wall is a dice roll (the same command passes on one
+            # attempt and walls on the next) - only a REAL format list is
+            # evidence; an empty list proves nothing (2026-01-01: a walled
+            # run read "no 256" while the sibling probe said "available")
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            out = (r.stdout or "") + (r.stderr or "")
+            if re.search(r"^\s*\d{3}\s", out, re.M):
+                break
+            time.sleep(3)
     except Exception:
         return "unknown (probe failed)"
-    # the page no longer carries account names (probed 2026-12-31: zero
-    # accountName/avatar/email strings in a 1.5MB signed-in page) - the
-    # honest signal is signed-in vs not, and the ACCOUNT is proven by
-    # capability (Premium 774 formats), never by scraping.
-    i = html.find("LOGGED_IN")
-    seg = html[i:i + 16] if i >= 0 else ""
-    if "true" not in seg:
-        return "not signed in"
-    return "signed in (Premium lane)"
+    if not re.search(r"^\s*\d{3}\s", out, re.M):
+        return "unknown (no format list - wall or network)"
+    if re.search(r"^\s*774\s", out, re.M):
+        return "premium (774 visible on the test video)"
+    return "no 256 on the test video - standard session or signed out"
 
 
 def fetch_jar():
@@ -116,8 +125,8 @@ def fetch_jar():
         if "# Netscape" not in jar:
             return None
         ident = jar_identity(jar)
-        if EXPECT_ACCOUNT and ident.startswith("not signed in"):
-            print("jar identity: %s (wanted a signed-in %s session)" % (ident, EXPECT_ACCOUNT), flush=True)
+        if EXPECT_ACCOUNT and not ident.startswith("premium"):
+            print("jar identity: %s (wanted the %s premium lane)" % (ident, EXPECT_ACCOUNT), flush=True)
         else:
             print("jar identity: %s" % ident, flush=True)
         return jar

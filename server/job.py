@@ -61,6 +61,40 @@ def fetch_url(t):
 # docker bridge (see server/pipe-relay.py).
 PROXY = os.environ.get("PROXY_URL", "socks5h://172.17.0.1:1080")
 JAR_DOOR = os.environ.get("JAR_URL", "http://172.17.0.1:18877/jar")
+# the lane's cookie identity (Frank 2026-12-31: "how does the app know to get
+# headingleyhome's cookie rather than fgqzai's"): the jar door serves the
+# connect browser's live youtube session - ONE account at a time, whichever
+# is signed in there. This pins the wanted one and NAMES what arrived (loud,
+# never a refusal - a wrong identity must not break imports).
+EXPECT_ACCOUNT = os.environ.get("EXPECT_ACCOUNT", "headingleyhome")
+
+
+def jar_identity(jar):
+    """who IS this jar? best-effort read of the signed-in youtube account -
+    the hard signal is LOGGED_IN, the name comes from the page's own strings
+    (Frank 2026-12-31: the app must KNOW which account it imports as)."""
+    try:
+        h = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Cookie": ""}
+        for ln in jar.splitlines():
+            if ln.startswith("#") or not ln.strip():
+                continue
+            p = ln.split(chr(9))
+            if len(p) >= 7 and p[5] in ("SID", "HSID", "SSID", "APISID", "SAPISID", "LOGIN_INFO", "VISITOR_INFO1_LIVE"):
+                h["Cookie"] += p[5] + "=" + p[6] + "; "
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": PROXY, "https": PROXY}) if PROXY else urllib.request.ProxyHandler({}))
+        html = op.open(urllib.request.Request("https://www.youtube.com/", headers=h), timeout=20).read().decode("utf-8", "replace")
+    except Exception:
+        return "unknown (probe failed)"
+    if '"LOGGED_IN":true' not in html:
+        return "not signed in"
+    for pat in ("Avatar image for ", 'accountName":', 'channelHandle":'):
+        i = html.find(pat)
+        if i >= 0:
+            seg = html[i + len(pat):i + len(pat) + 44]
+            name = seg.split('"')[0].replace(":", "").strip()
+            if name:
+                return name
+    return "signed in (name not parsed)"
 
 
 def fetch_jar():
@@ -76,7 +110,14 @@ def fetch_jar():
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             jar = resp.read().decode("utf-8", "replace")
-        return jar if "# Netscape" in jar else None
+        if "# Netscape" not in jar:
+            return None
+        ident = jar_identity(jar)
+        if EXPECT_ACCOUNT and EXPECT_ACCOUNT.lower() not in ident.lower():
+            print("jar identity: %s (wanted %s)" % (ident, EXPECT_ACCOUNT), flush=True)
+        else:
+            print("jar identity: %s" % ident, flush=True)
+        return jar
     except Exception as e:
         print("jar door: " + str(e)[:120], flush=True)
         return None
@@ -343,6 +384,7 @@ def main(payload):
                     f.write(jar)  # best-effort: the mount may be ro
             except OSError:
                 pass
+            t["progress"] = "waiting (cookie refresh: %s)" % jar_identity(jar)[:28]
             print("jar door answered - retrying with fresh cookies", flush=True)
             args = swap_cookie(base, fresh)
             r = run_stream(["yt-dlp", "--proxy", PROXY] + args[1:], on_dl_line) if PROXY else run_stream(args, on_dl_line)

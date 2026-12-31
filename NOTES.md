@@ -225,6 +225,15 @@
  `Network.getAllCookies` → youtube/google rows) and retries once,
  persisting the jar. No timer, no loop. If fresh cookies STILL wall,
  the debug browser's own fgqzai login is stale - sign in there.
+· Session truth (hard lesson, 2026-01-01): a session can be ALIVE in the
+ browser and DEAD on replay, with cookie values exported bit-identical.
+ Proven by rebuilding the jar from Storage.getCookies values by hand:
+ both jars (door's + hand-built) replay as LOGGED_IN:false and expose
+ only the standard audio ladder (no 774), while the browser's own tab
+ reads LOGGED_IN:true. So the capability test (774 present?) is the ONLY
+ truth that matters; the LOGGED_IN page flag is proven per-REQUEST, never
+ per-session. Remedy = re-sign-in on the connect browser; the lane heals
+ itself (per-import refresh).
 · Walls that justify the whole door (probed 2026-12-24): chrome locks
  its cookie db from every outside reader while it runs (yt-dlp#7271 in
  the flesh); chromium cookie values are `v20` app-bound encrypted

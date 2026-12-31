@@ -81,7 +81,11 @@ def jar_identity(jar):
             p = ln.split(chr(9))
             if len(p) >= 7 and p[5] in ("SID", "HSID", "SSID", "APISID", "SAPISID", "LOGIN_INFO", "VISITOR_INFO1_LIVE"):
                 h["Cookie"] += p[5] + "=" + p[6] + "; "
-        op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": PROXY, "https": PROXY}) if PROXY else urllib.request.ProxyHandler({}))
+        # DIRECT, never the straw: urllib cannot speak socks5h (the probe
+        # answered "jar identity: unknown (probe failed)" at every import -
+        # job.log 2026-01-01), and the login state is cookie truth: the ip
+        # the page is fetched from does not change LOGGED_IN
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         html = op.open(urllib.request.Request("https://www.youtube.com/", headers=h), timeout=20).read().decode("utf-8", "replace")
     except Exception:
         return "unknown (probe failed)"
@@ -383,6 +387,8 @@ def main(payload):
         live = None
     if live:
         base = swap_cookie(base, fresh_jar)
+    else:
+        print("jar: STORED fallback (the jar door answered with nothing) - a stale session silently imports standard", flush=True)
     # live percent on the badge (Frank 2026-12-25: "like downloading 40%").
     # --newline keeps each progress update on its own line; report in 5%
     # steps so one download never floods the API with 100 posts.

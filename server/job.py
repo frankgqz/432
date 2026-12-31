@@ -352,11 +352,14 @@ def main(payload):
     if not src:
         raise RuntimeError("no audio came down")
 
-    # 2. loudnorm on the bench (the only baked processing; tuning stays raw)
+    # 2. loudnorm on the bench (the only baked processing; tuning stays raw).
+    #    master = mp3 V0 (Frank 2026-12-31: "v0 across the board") - V2 was
+    #    plenty for a 128k source, but V0 costs nothing and holds the door
+    #    open for Premium 256k sources
     progress("converting")
     master = os.path.join(SHELF, safe(t.get("name", "untitled")) + ".mp3")
     r = run(["ffmpeg", "-y", "-i", src[0], "-vn",
-             "-af", "loudnorm=I=-20:TP=-1.5:LRA=11", "-q:a", "2", master])
+             "-af", "loudnorm=I=-20:TP=-1.5:LRA=11", "-q:a", "0", master])
     if r.returncode != 0:
         raise RuntimeError("ffmpeg: " + (r.stderr or "")[-200:])
 

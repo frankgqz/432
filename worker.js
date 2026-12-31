@@ -180,7 +180,7 @@ export default {
           tracks: tracks.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: JSON.parse(r.tags || "[]"),
+            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []), ...JSON.parse(r.tags || "[]")],
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
@@ -246,7 +246,7 @@ export default {
           tracks: rows.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: JSON.parse(r.tags || "[]"),
+            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []), ...JSON.parse(r.tags || "[]")],
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
@@ -267,6 +267,7 @@ export default {
             lufs: r.lufs ?? null,
             temporal: r.temporal || 0,
             renders: r.renders || 0,
+            srcKbps: r.srcKbps || 0,
           })),
         });
       }

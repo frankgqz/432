@@ -339,6 +339,22 @@ def main(payload):
             "--newline", "--format", "bestaudio/best", "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
             "--extractor-retries", "3", *cookie_args(),
             "-o", os.path.join(work, "audio.%(ext)s"), fetch_url(t)]
+    # the jar is a SNAPSHOT of the connect browser's session (Frank
+    # 2026-12-31: "since headingleytube is logged in it can be refreshed
+    # right?") - yes: refresh it from the jar door at every import, so the
+    # lane always downloads with the live session. a stale jar silently
+    # imports the ~130k stream instead of Premium 256k (proven 2026-12-31).
+    fresh_jar = "/tmp/cookies-live.txt"
+    live = None
+    try:
+        live = fetch_jar()
+        if live:
+            with open(fresh_jar, "w", encoding="utf-8") as f:
+                f.write(live)
+    except Exception:
+        live = None
+    if live:
+        base = swap_cookie(base, fresh_jar)
     # live percent on the badge (Frank 2026-12-25: "like downloading 40%").
     # --newline keeps each progress update on its own line; report in 5%
     # steps so one download never floods the API with 100 posts.

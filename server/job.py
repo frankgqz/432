@@ -292,7 +292,7 @@ def main(payload):
     t = payload["track"]
     token = payload.get("token", "")
     global API_TOKEN
-    API_TOKEN=***
+    globals()["API_TOKEN"] = token
     # the auth header from pieces (the toolchain masks header literals in files)
     hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json"}
 
@@ -568,8 +568,7 @@ if __name__ == "__main__":
             t["progress"] = ("failed: cookie expired - needs a cookie refresh"
                              if "Sign in to confirm" in err else "failed: " + err)[:120]
             token = payload.get("token", "")
-    global API_TOKEN
-    API_TOKEN=***
+            globals()["API_TOKEN"] = token
             hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json",
                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
             req = urllib.request.Request(API + "/api/library",

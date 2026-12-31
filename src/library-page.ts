@@ -699,7 +699,7 @@ function toPlayItem(t: Track): PlayItem {
       // the top dot flashes while main works (Frank 2026-12-31: "when
       // pre-render kicks in at 20sec, show flashing rendering at top again")
       flight.set(fname, { base: t.renders ?? 0, at: Date.now() });
-      setRenderFlight(fname, true);
+      setRenderFlight(fname, true, "queued");
       void api("/api/library", {
         method: "POST",
         body: JSON.stringify({ track: t, render: true, ratios: [ratio] }),
@@ -922,6 +922,8 @@ async function pollTick(): Promise<void> {
       if (!row || (row.renders ?? 0) > f.base || /^failed/i.test(row.progress || "") || Date.now() - f.at > 20 * 60 * 1000) {
         flight.delete(name);
         setRenderFlight(name, false);
+      } else if ((row.progress || "").startsWith("rendering")) {
+        setRenderFlight(name, true, "active");
       }
     }
     render();

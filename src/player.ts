@@ -95,10 +95,24 @@ function applyMeta(i: number, got: Loaded): void {
 // a main render in flight - the library page owns the kick and tells the
 // dots when one starts and ends (Frank 2026-12-31: "when pre-render kicks in
 // at 20sec, show flashing rendering at top again - went away")
-const renderFlight = new Set<string>();
-export function setRenderFlight(name: string, on: boolean): void {
-  if (on) renderFlight.add(name); else renderFlight.delete(name);
+const renderFlight = new Map<string, "queued" | "active">();
+export function setRenderFlight(name: string, on: boolean, phase: "queued" | "active" = "active"): void {
+  if (on) renderFlight.set(name, phase); else renderFlight.delete(name);
+  paintBakeQ();
   try { paintDot(); paintNextDot(); } catch { /* boot: not ready yet */ }
+}
+// the pre-render line under the title (Frank 2026-12-31: "previously it was
+// displaying the name of the track being rendered") - the main job's names;
+// the pip is the status (Frank's pips rule): flashing = rendering right now,
+// dim = waiting its turn, gone = idle
+function paintBakeQ(): void {
+  const pip = $("bakepip");
+  const txt = $("bakeqtext");
+  const names = [...renderFlight.keys()].map((n) => n.replace(/\.[^.]+$/, ""));
+  const active = [...renderFlight.values()].some((v) => v === "active");
+  pip.className = names.length ? (active ? "on" : "queued") : "off";
+  txt.textContent = names.length ? `pre-rendering: ${names.join(" · ")}` : "";
+  txt.title = names.length ? "main is rendering this song's tempo variant" : "";
 }
 
 // the first dot (Frank 2026-12-30): what FILE you're hearing for the playing

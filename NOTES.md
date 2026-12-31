@@ -193,6 +193,14 @@
  the message heads and cost two diagnoses.
 
 ## The cookie door (the jar on main — current state 2026-12-24)
+· The lane's YouTube account = `headingleytube@gmail.com` (Premium) — never
+ "headingleyhome" (that name is the household bills mailbox, a different
+ thing). Frank 2026-12-31: "the utube account is not headingleyhome but
+ headingleytube@gmail.com". Session truth = format 774 through a LIVE jar
+ (the probe path fetches one per call); the stored jar is only the fallback
+ and goes stale silently — refresh it with `lane-probe.sh` + `sudo cp
+ /tmp/lane-jar.txt` (2026-12-31: a stale stored jar once faked a "logged
+ out" diagnosis — the browser's cookies were fine all along).
 · /home/ubuntu/432-secrets/cookies.txt = the Netscape jar yt-dlp rides
  (mounted read-only at /app/secrets/ — yt-dlp gets a writable COPY). It
  is the BELT now: age-gated/members content; ordinary downloads ride the

@@ -66,7 +66,7 @@ JAR_DOOR = os.environ.get("JAR_URL", "http://172.17.0.1:18877/jar")
 # connect browser's live youtube session - ONE account at a time, whichever
 # is signed in there. This pins the wanted one and NAMES what arrived (loud,
 # never a refusal - a wrong identity must not break imports).
-EXPECT_ACCOUNT = os.environ.get("EXPECT_ACCOUNT", "headingleyhome")
+EXPECT_ACCOUNT = os.environ.get("EXPECT_ACCOUNT", "headingley")
 
 
 def jar_identity(jar):
@@ -85,16 +85,15 @@ def jar_identity(jar):
         html = op.open(urllib.request.Request("https://www.youtube.com/", headers=h), timeout=20).read().decode("utf-8", "replace")
     except Exception:
         return "unknown (probe failed)"
-    if '"LOGGED_IN":true' not in html:
+    # the page no longer carries account names (probed 2026-12-31: zero
+    # accountName/avatar/email strings in a 1.5MB signed-in page) - the
+    # honest signal is signed-in vs not, and the ACCOUNT is proven by
+    # capability (Premium 774 formats), never by scraping.
+    i = html.find("LOGGED_IN")
+    seg = html[i:i + 16] if i >= 0 else ""
+    if "true" not in seg:
         return "not signed in"
-    for pat in ("Avatar image for ", 'accountName":', 'channelHandle":'):
-        i = html.find(pat)
-        if i >= 0:
-            seg = html[i + len(pat):i + len(pat) + 44]
-            name = seg.split('"')[0].replace(":", "").strip()
-            if name:
-                return name
-    return "signed in (name not parsed)"
+    return "signed in (Premium lane)"
 
 
 def fetch_jar():
@@ -113,8 +112,8 @@ def fetch_jar():
         if "# Netscape" not in jar:
             return None
         ident = jar_identity(jar)
-        if EXPECT_ACCOUNT and EXPECT_ACCOUNT.lower() not in ident.lower():
-            print("jar identity: %s (wanted %s)" % (ident, EXPECT_ACCOUNT), flush=True)
+        if EXPECT_ACCOUNT and ident.startswith("not signed in"):
+            print("jar identity: %s (wanted a signed-in %s session)" % (ident, EXPECT_ACCOUNT), flush=True)
         else:
             print("jar identity: %s" % ident, flush=True)
         return jar

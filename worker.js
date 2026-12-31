@@ -325,7 +325,9 @@ export default {
         if (body.lane) {
           const v = JSON.stringify({ ident: String(body.lane.ident || ""), at: Number(body.lane.at) || Date.now() });
           await db.prepare("INSERT INTO meta (k, v) VALUES ('lane', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(v).run();
-          return json({ ok: true });
+          // the lane rides the job's report() too (Frank 2027-01-01) - a
+          // lane-only ping ends here, a report continues to its row update
+          if (!body.job && !body.track && !body.tracks) return json({ ok: true });
         }
         // pipeline stamps (job.py / lane.py) write THEIR OWN columns only -
         // a full-row echo clobbered whatever Frank changed mid-download

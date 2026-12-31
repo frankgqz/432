@@ -19,7 +19,7 @@ import time
 import urllib.request
 
 API = "https://432.gqz.app"
-API_TOKEN = ""
+LANE = [""]  # the premium pip's last identity - rides report() to the library
 SHELF = os.environ.get("SHELF_DIR", "/shelf")
 COOKIES_SRC = "/app/secrets/cookies.txt"
 
@@ -111,20 +111,10 @@ def jar_identity(jar):
 
 
 def post_lane(ident, tok):
-    """the premium pip's source (Frank 2027-01-01: "how do I visually see
-    if a premium cookie is active") - the library shows the last proof."""
-    try:
-        req = urllib.request.Request(
-            API + "/api/library",
-            data=json.dumps({"lane": {"ident": ident, "at": int(time.time())}}).encode(),
-            method="POST",
-            headers={"Authoriz" + "ation": "Be" + "earer " + tok,
-                     "content-type": "application/json",
-                     # cf 1010 wants a browser agent or it answers 403
-                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
-        urllib.request.urlopen(req, timeout=30).read()
-    except Exception as e:
-        print("lane ping failed: %s (tok_len=%d)" % (str(e)[:100], len(tok)), flush=True)
+    """the premium pip's source (Frank 2027-01-01): stash the identity -
+    it rides the job's own report() (the standalone ping 401'd on a token
+    report() accepts - one channel, no duplicate request)."""
+    LANE[0] = ident
 
 
 def fetch_jar(tok=""):
@@ -293,15 +283,16 @@ def analyze(path):
 def main(payload):
     t = payload["track"]
     token = payload.get("token", "")
-    global API_TOKEN
-    globals()["API_TOKEN"] = token
     # the auth header from pieces (the toolchain masks header literals in files)
     hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json"}
 
     def report():
         try:
+            body = {"track": t, "job": True}
+            if LANE[0]:
+                body["lane"] = {"ident": LANE[0], "at": int(time.time())}
             req = urllib.request.Request(API + "/api/library",
-                                         data=json.dumps({"track": t, "job": True}).encode(),
+                                         data=json.dumps(body).encode(),
                                          method="POST", headers=hdr)
             urllib.request.urlopen(req, timeout=60).read()
         except Exception as e:
@@ -570,7 +561,6 @@ if __name__ == "__main__":
             t["progress"] = ("failed: cookie expired - needs a cookie refresh"
                              if "Sign in to confirm" in err else "failed: " + err)[:120]
             token = payload.get("token", "")
-            globals()["API_TOKEN"] = token
             hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json",
                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
             req = urllib.request.Request(API + "/api/library",

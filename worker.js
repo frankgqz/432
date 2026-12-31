@@ -143,6 +143,9 @@ export default {
     const me = await who(req, env);
     if (!me) return json({ error: "unauthorized" }, 401);
 
+    // the source-quality tags are DERIVED on read (Frank 2026-12-31) -
+    // never stored, never counted twice
+    const DERIVED_TAGS = new Set(["256kbps", "rendered 256", "256 available"]);
     const db = env.DB;
     // hidden rows: deleted from YOUR view while others' playlists still
     // depend on them (Frank 2026-12-30: "stays in catalog main library, just
@@ -190,7 +193,7 @@ export default {
                 ? [Number(r.renders || 0) >= 4 ? "rendered 256" : "256kbps"]
                 : []),
               ...(Number(r.avail256) > 0 && Number(r.srcKbps) < 250 ? ["256 available"] : []),
-              ...JSON.parse(r.tags || "[]")],
+              ...JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x)))],
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
@@ -264,7 +267,7 @@ export default {
                 ? [Number(r.renders || 0) >= 4 ? "rendered 256" : "256kbps"]
                 : []),
               ...(Number(r.avail256) > 0 && Number(r.srcKbps) < 250 ? ["256 available"] : []),
-              ...JSON.parse(r.tags || "[]")],
+              ...JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x)))],
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
@@ -446,7 +449,7 @@ export default {
           await stmt.bind(
             id,
             String(t.name || ""),
-            JSON.stringify(t.tags || []),
+            JSON.stringify((t.tags || []).filter((x) => !DERIVED_TAGS.has(String(x)))),
             String(t.link || t.origUrl || t.url || ""),
             String(t.origTitle || ""),
             t.requested ? 1 : 0,

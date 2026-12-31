@@ -110,7 +110,7 @@ def jar_identity(jar):
     return "no 256 on the test video - standard session or signed out"
 
 
-def post_lane(ident):
+def post_lane(ident, tok):
     """the premium pip's source (Frank 2027-01-01: "how do I visually see
     if a premium cookie is active") - the library shows the last proof."""
     try:
@@ -118,16 +118,16 @@ def post_lane(ident):
             API + "/api/library",
             data=json.dumps({"lane": {"ident": ident, "at": int(time.time())}}).encode(),
             method="POST",
-            headers={"Authoriz" + "ation": "Be" + "earer " + API_TOKEN,
+            headers={"Authoriz" + "ation": "Be" + "earer " + tok,
                      "content-type": "application/json",
                      # cf 1010 wants a browser agent or it answers 403
                      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
         urllib.request.urlopen(req, timeout=30).read()
     except Exception as e:
-        print("lane ping failed: " + str(e)[:120], flush=True)
+        print("lane ping failed: %s (tok_len=%d)" % (str(e)[:100], len(tok)), flush=True)
 
 
-def fetch_jar():
+def fetch_jar(tok=""):
     """fresh cookies from frank-pc's jar door (the debug browser's jar,
     riding the straw's own reverse tunnel) - asked for only when the bot
     wall says ours went stale. no timer anywhere."""
@@ -147,7 +147,7 @@ def fetch_jar():
             print("jar identity: %s (wanted the %s premium lane)" % (ident, EXPECT_ACCOUNT), flush=True)
         else:
             print("jar identity: %s" % ident, flush=True)
-        post_lane(ident)
+        post_lane(ident, tok)
         return jar
     except Exception as e:
         print("jar door: " + str(e)[:120], flush=True)
@@ -341,7 +341,7 @@ def main(payload):
         url = fetch_url(t)
         live = None
         try:
-            live = fetch_jar()
+            live = fetch_jar(token)
         except Exception:
             live = None
         args = ["yt-dlp", "--list-formats", "--no-playlist", "--remote-components", "ejs:npm",
@@ -409,7 +409,7 @@ def main(payload):
     fresh_jar = "/tmp/cookies-live.txt"
     live = None
     try:
-        live = fetch_jar()
+        live = fetch_jar(token)
         if live:
             with open(fresh_jar, "w", encoding="utf-8") as f:
                 f.write(live)
@@ -453,7 +453,7 @@ def main(payload):
         # the debug browser's current one and try once more. the wall IS
         # the trigger (Frank 2026-12-25: "yes the listener pls, for
         # automation") - no timer anywhere.
-        jar = fetch_jar()
+        jar = fetch_jar(token)
         if jar:
             fresh = "/tmp/cookies-fresh.txt"
             try:

@@ -19,6 +19,7 @@ import time
 import urllib.request
 
 API = "https://432.gqz.app"
+API_TOKEN = ""
 SHELF = os.environ.get("SHELF_DIR", "/shelf")
 COOKIES_SRC = "/app/secrets/cookies.txt"
 
@@ -109,6 +110,21 @@ def jar_identity(jar):
     return "no 256 on the test video - standard session or signed out"
 
 
+def post_lane(ident):
+    """the premium pip's source (Frank 2027-01-01: "how do I visually see
+    if a premium cookie is active") - the library shows the last proof."""
+    try:
+        req = urllib.request.Request(
+            API + "/api/library",
+            data=json.dumps({"lane": {"ident": ident, "at": int(time.time())}}).encode(),
+            method="POST",
+            headers={"Authoriz" + "ation": "Be" + "earer " + API_TOKEN,
+                     "content-type": "application/json"})
+        urllib.request.urlopen(req, timeout=30).read()
+    except Exception as e:
+        print("lane ping failed: " + str(e)[:120], flush=True)
+
+
 def fetch_jar():
     """fresh cookies from frank-pc's jar door (the debug browser's jar,
     riding the straw's own reverse tunnel) - asked for only when the bot
@@ -129,6 +145,7 @@ def fetch_jar():
             print("jar identity: %s (wanted the %s premium lane)" % (ident, EXPECT_ACCOUNT), flush=True)
         else:
             print("jar identity: %s" % ident, flush=True)
+        post_lane(ident)
         return jar
     except Exception as e:
         print("jar door: " + str(e)[:120], flush=True)
@@ -274,6 +291,8 @@ def analyze(path):
 def main(payload):
     t = payload["track"]
     token = payload.get("token", "")
+    global API_TOKEN
+    API_TOKEN=***
     # the auth header from pieces (the toolchain masks header literals in files)
     hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json"}
 
@@ -549,6 +568,8 @@ if __name__ == "__main__":
             t["progress"] = ("failed: cookie expired - needs a cookie refresh"
                              if "Sign in to confirm" in err else "failed: " + err)[:120]
             token = payload.get("token", "")
+    global API_TOKEN
+    API_TOKEN=***
             hdr = {"Authoriz" + "ation": "Be" + "arer " + token, "content-type": "application/json",
                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
             req = urllib.request.Request(API + "/api/library",

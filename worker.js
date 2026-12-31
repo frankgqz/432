@@ -167,6 +167,9 @@ export default {
       // that the song speeds up or slows down custom when mixing to
       // 115/128/138 etc)") - NULL = the measured value stands
       try { await db.exec("ALTER TABLE tracks ADD COLUMN bpmManual REAL"); } catch { /* exists */ }
+      // the premium-lane pip's memory (Frank 2027-01-01: "how do I visually
+      // see if a premium cookie is active")
+      await db.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
       hiddenReady = true;
     }
     try {
@@ -185,9 +188,11 @@ export default {
         const purges = await db.prepare("SELECT name FROM purges").all();
         const pl = await db.prepare("SELECT id, wanted FROM playlist WHERE user = ?1").bind(me.email).all();
         const want = new Map(pl.results.map((r) => [r.id, !!r.wanted]));
+        const laneRow = await db.prepare("SELECT v FROM meta WHERE k = 'lane'").first();
         return json({
           me: me.email,
           admin: me.admin,
+          lane: laneRow ? JSON.parse(laneRow.v) : null,
           tracks: tracks.results.map((r) => ({
             id: String(r.id),
             name: r.name,
@@ -314,6 +319,14 @@ export default {
       // owner (or the admin). non-admin song storage is capped at 1GB.
       if (url.pathname === "/api/library" && req.method === "POST") {
         const body = await req.json();
+        // the lane identity ping (job.py at every jar fetch) - the source
+        // of the premium pip (Frank 2027-01-01: "how do I visually see if a
+        // premium cookie is active")
+        if (body.lane) {
+          const v = JSON.stringify({ ident: String(body.lane.ident || ""), at: Number(body.lane.at) || Date.now() });
+          await db.prepare("INSERT INTO meta (k, v) VALUES ('lane', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(v).run();
+          return json({ ok: true });
+        }
         // pipeline stamps (job.py / lane.py) write THEIR OWN columns only -
         // a full-row echo clobbered whatever Frank changed mid-download
         // (name, tags, the playlist tick -> "the title is crossed out",

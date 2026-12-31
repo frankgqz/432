@@ -594,7 +594,7 @@ function renderRows(): void {
   // under the library (second pass: "put the 456mb / 1gb in the line
   // underneath the library")
   const fully = state.tracks.filter((t) => allTags(t).includes("~rendered")).length;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}`;
+  $("counts").innerHTML = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}` + lanePip();
 }
 
 // the shelf footprint shown next to the login ("221/1gb etc"): originals +
@@ -625,6 +625,19 @@ function saveFilter(): void {
 function render(): void { saveFilter(); renderChips(); renderRows(); }
 
 // the playlist bar (Frank 2026-12-21): the selection's home + the send.
+
+let laneState: { ident: string; at: number } | null = null;
+
+// the premium-lane pip (Frank 2027-01-01: "how do I visually see if a
+// premium cookie is active") - gold = premium proven on the last check,
+// gray = unknown, red = standard or signed out (a login fixes it), hollow
+// = never checked. click = re-check via the known-premium test row
+function lanePip(): string {
+  const ident = laneState && laneState.ident ? laneState.ident : "";
+  const cls = ident.startsWith("premium") ? "ok" : ident.startsWith("unknown") ? "warn" : ident ? "bad" : "";
+  const when = laneState && laneState.at ? " · checked " + new Date(laneState.at * 1000).toTimeString().slice(0, 5) : "";
+  return ` <span class="lanepip ${cls}" data-lanecheck="1" title="${esc(ident || "the premium lane was never checked")}${esc(when)} - click: re-check"></span>`;
+}
 
 function metaPill(t: Track): string {
   // one pill under the art (Frank: "time and 440 F 258 - same font, inside
@@ -1099,6 +1112,17 @@ document.addEventListener("click", (e) => {
     const w = el.closest(".menuwrap") as HTMLElement | null;
     document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
     if (w) w.classList.add("open");
+    return;
+  }
+  // the premium pip's re-check (Frank 2027-01-01: "how do I visually see
+  // if a premium cookie is active") - kick the known-premium test row
+  if (d.lanecheck !== undefined) {
+    const card = [...document.querySelectorAll("#rows .card")].find((c) =>
+      /rick|never gonna/i.test(((c as HTMLElement).querySelector(".nm") as HTMLInputElement | null)?.value || ""));
+    const b = card ? (card as HTMLElement).querySelector("button[data-probe256]") : null;
+    if (!b) { say("no test row to check the lane with"); return; }
+    (b as HTMLElement).click();
+    say("checking the premium lane - the pip updates when the job reports");
     return;
   }
   // the specs pill opens the manual-bpm editor (Frank 2026-12-31: "a way to
@@ -1724,6 +1748,7 @@ async function boot(): Promise<void> {
   try {
     const data = await api("/api/library");
     state.tracks = data.tracks;
+    laneState = ((data as unknown as { lane?: { ident: string; at: number } }).lane) || null;
     state.vocab = data.vocab;
     $("unlockbar").hidden = true;
     render();

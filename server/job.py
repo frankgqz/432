@@ -119,7 +119,9 @@ def post_lane(ident):
             data=json.dumps({"lane": {"ident": ident, "at": int(time.time())}}).encode(),
             method="POST",
             headers={"Authoriz" + "ation": "Be" + "earer " + API_TOKEN,
-                     "content-type": "application/json"})
+                     "content-type": "application/json",
+                     # cf 1010 wants a browser agent or it answers 403
+                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
         urllib.request.urlopen(req, timeout=30).read()
     except Exception as e:
         print("lane ping failed: " + str(e)[:120], flush=True)

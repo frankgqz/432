@@ -46,6 +46,18 @@ const state = {
   filterTags: new Map<string, Tri>(),
   q: "",
 };
+// the last tag filter sticks across refreshes (Frank 2026-12-31: "the last
+// tag state should be remembered. like say I have playlist tagged, on
+// refresh should stay that way")
+try {
+  const savedFilter: unknown = JSON.parse(localStorage.getItem("432.tagfilter") || "[]");
+  if (Array.isArray(savedFilter)) {
+    for (const pair of savedFilter) {
+      const [k, v] = pair as [unknown, unknown];
+      if (typeof k === "string" && (v === 1 || v === -1)) state.filterTags.set(k, v as Tri);
+    }
+  }
+} catch { /* corrupt - start unfiltered */ }
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
 const $in = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
@@ -589,7 +601,15 @@ function librarySize(): string {
     : `${Math.round(bytes / 1048576)} MB`;
 }
 
-function render(): void { renderChips(); renderRows(); }
+let filterSaved = "";
+function saveFilter(): void {
+  // written only when it CHANGED (render() runs on every poll tick)
+  const s = JSON.stringify([...state.filterTags]);
+  if (s === filterSaved) return;
+  filterSaved = s;
+  try { localStorage.setItem("432.tagfilter", s); } catch { /* private mode */ }
+}
+function render(): void { saveFilter(); renderChips(); renderRows(); }
 
 // the playlist bar (Frank 2026-12-21): the selection's home + the send.
 

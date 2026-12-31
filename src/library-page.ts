@@ -316,7 +316,7 @@ const COMPUTED: Array<[string, string]> = [
   // the source-quality tags (Frank 2026-12-31): "256kbps" = the file IS the
   // Premium source, "256 available" = youtube offers it but this file is
   // the standard one (row menu -> "check 256" asks)
-  ["256kbps", "256kbps"], ["rendered 256", "rendered 256"], ["256 available", "256 available"],
+  ["256 available", "256 available"], ["rendered 256", "rendered 256"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
   ["~bpm", "bpm"],
@@ -949,6 +949,17 @@ async function pollRefresh(): Promise<void> {
     }
     // the flash ends when the cells land (the count grows = the file truth)
     // or the job says failed (Frank 2026-12-31)
+    // any render MAIN reports - row-menu "bpm pre-render", a redownload's
+    // re-render, another device's kick - seeds the top-player flash (Frank
+    // 2026-12-31: "if main is rendering - say from library downatrow render
+    // request - still flash song rendering description at the top player")
+    for (const row of state.tracks) {
+      const name = row.file || row.name + ".mp3";
+      if ((row.progress || "").startsWith("rendering") && !flight.has(name)) {
+        flight.set(name, { base: row.renders ?? 0, at: Date.now() });
+        setRenderFlight(name, true, "active");
+      }
+    }
     for (const [name, f] of [...flight]) {
       const row = state.tracks.find((x) => (x.file || x.name + ".mp3") === name);
       if (!row || (row.renders ?? 0) > f.base || /^failed/i.test(row.progress || "") || Date.now() - f.at > 20 * 60 * 1000) {

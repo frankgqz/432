@@ -92,6 +92,15 @@ function applyMeta(i: number, got: Loaded): void {
   setMedia();
 }
 
+// a main render in flight - the library page owns the kick and tells the
+// dots when one starts and ends (Frank 2026-12-31: "when pre-render kicks in
+// at 20sec, show flashing rendering at top again - went away")
+const renderFlight = new Set<string>();
+export function setRenderFlight(name: string, on: boolean): void {
+  if (on) renderFlight.add(name); else renderFlight.delete(name);
+  try { paintDot(); paintNextDot(); } catch { /* boot: not ready yet */ }
+}
+
 // the first dot (Frank 2026-12-30): what FILE you're hearing for the playing
 // song. green = the original (source, no pre-render exists) OR a pre-render
 // that's loaded; orange = a pre-render exists on the shelf but you're hearing
@@ -106,7 +115,7 @@ function paintDot(): void {
   // 1.00 = the source IS the right file (no render needed) -> green, even if
   // renders exist (Frank 2026-12-30: "if the bpm is 100% this dot should be green")
   const sourceExact = Math.abs(engine.playRate - 1) < 1e-6;
-  const flash = swapPending; // orange flashing = a render is in flight for it
+  const flash = swapPending || renderFlight.has(it.name); // orange flashing = a render is in flight for it
   const green = !flash && (preRenderLoaded || sourceExact || !renderExists);
   const orange = !flash && !green; // source stretched + a render exists but not loaded
   el.classList.toggle("baked", green);
@@ -137,7 +146,7 @@ function paintNextDot(): void {
   const n = nxt.renders ?? 0;
   // orange flashing = the next song's render is in flight (the bake queue)
   // a render in flight = the row's job stamp (main-only, Frank 2026-12-31)
-  if (bakeRendering === nxt.name || (nxt.progress || "").startsWith("rendering")) return put("partial pending", "next song: a render is in flight");
+  if (renderFlight.has(nxt.name) || bakeRendering === nxt.name || (nxt.progress || "").startsWith("rendering")) return put("partial pending", "next song: a render is in flight");
   // shelf truth first - metadata only, never a fetch
   if (n >= RENDER_GRID.length) return put("ready", "next song: bpm rendered (ready)");
   // green flashing = the next song is downloading (not on this device yet)

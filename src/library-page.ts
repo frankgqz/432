@@ -1,7 +1,7 @@
 import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
-import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, type PlayItem, type Loaded } from "./player";
+import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, setRenderFlight, type PlayItem, type Loaded } from "./player";
 import { removeBakesFor } from "./bake";
 // this page owns the rows, so it hands the player its LIVE list - the
 // queue then follows the checkboxes (Frank 2026-12-24)
@@ -387,6 +387,7 @@ const cellProbe = new Map<string, Set<number>>();
 // impact all pills, and remember that prefrence")
 let showAllCells = localStorage.getItem("432.digits") === "1";
 const renderKicked = new Set<string>(); // (song, ratio) asks already sent to main
+const flight = new Map<string, { base: number; at: number }>(); // a render in flight (the top dot's flash)
 function cellsFor(t: Track): Set<number> {
   // main truth only (Frank 2026-12-31): which cells the SHELF holds
   return new Set<number>(cellProbe.get(t.id) || []);
@@ -695,6 +696,10 @@ function toPlayItem(t: Track): PlayItem {
       const key = t.id + "|" + ratio;
       if (renderKicked.has(key) || (t.progress || "").length > 0) return;
       renderKicked.add(key);
+      // the top dot flashes while main works (Frank 2026-12-31: "when
+      // pre-render kicks in at 20sec, show flashing rendering at top again")
+      flight.set(fname, { base: t.renders ?? 0, at: Date.now() });
+      setRenderFlight(fname, true);
       void api("/api/library", {
         method: "POST",
         body: JSON.stringify({ track: t, render: true, ratios: [ratio] }),
@@ -908,6 +913,15 @@ async function pollTick(): Promise<void> {
         old.temporal = fresh.temporal;
       } else {
         state.tracks.push(fresh);
+      }
+    }
+    // the flash ends when the cells land (the count grows = the file truth)
+    // or the job says failed (Frank 2026-12-31)
+    for (const [name, f] of [...flight]) {
+      const row = state.tracks.find((x) => (x.file || x.name + ".mp3") === name);
+      if (!row || (row.renders ?? 0) > f.base || /^failed/i.test(row.progress || "") || Date.now() - f.at > 20 * 60 * 1000) {
+        flight.delete(name);
+        setRenderFlight(name, false);
       }
     }
     render();

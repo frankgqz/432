@@ -607,6 +607,14 @@ export function setQueueRefresher(fn: () => PlayItem[]): void { queueRefresher =
 export function playingName(): string | null {
   return index >= 0 && items[index] ? items[index].name : null;
 }
+// the manual-bpm editor's live hook (Frank 2026-12-31: "set a manual bpm /
+// reset (so that the song speeds up or slows down custom when mixing to
+// 115/128/138 etc)") - editing the PLAYING song re-derives the mix at once
+export function updateSongBpm(name: string, bpm: number | null): void {
+  if (playingName() !== name) return;
+  curBpm = bpm;
+  if (mixIdx) applyMix();
+}
 function refreshQueue(): void {
   if (!queueRefresher) return;
   const fresh = queueRefresher();

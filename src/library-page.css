@@ -264,6 +264,11 @@ html, body {
 .tags { display: grid; grid-template-columns: 86px minmax(0, 1fr); column-gap: 8px; row-gap: 3px; align-items: center; margin-top: 0; }
 .pill { display: inline-flex; align-items: center; gap: 2px; background: #1c2233; border: 1px solid #2c4a66; color: #9fc0e0; border-radius: 999px; padding: 1px 3px 1px 8px; font-size: 10px; }
 .pillx { background: none; border: none; color: #6b6b78; cursor: pointer; font-size: 10px; padding: 0 3px; line-height: 1; }
+/* the manual-bpm editor (Frank 2026-12-31): the specs pill's popover */
+.bpmedit { display: flex; gap: 4px; align-items: center; padding: 6px; white-space: nowrap; }
+input.bpmnum { width: 58px; background: #15161f; border: 1px solid #23232c; border-radius: 6px; color: inherit; font: inherit; font-size: 11px; padding: 2px 5px; }
+.bpmhint { font-size: 10px; color: #6b6b78; padding: 0 6px 6px; white-space: nowrap; }
+.badge.tun.manual { border-color: #b98d3f; color: #e8c37e; }
 .pillx:hover { color: #e07a7a; }
 .tagadd { width: 100%; font-size: 10px; }
 /* the quick-tag split (Frank 2026-12-30): the +tag keeps its original box;

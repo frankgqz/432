@@ -162,6 +162,11 @@ export default {
       // does youtube OFFER the Premium 256k stream for the url (Frank
       // 2026-12-31: "a way to show 256 available") - probe answer, 0 = unknown/no
       try { await db.exec("ALTER TABLE tracks ADD COLUMN avail256 INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
+      // the manual bpm override (Frank 2026-12-31: "a way to click the song
+      // specs pill like the bpm 440 etc and set a manual bpm / reset (so
+      // that the song speeds up or slows down custom when mixing to
+      // 115/128/138 etc)") - NULL = the measured value stands
+      try { await db.exec("ALTER TABLE tracks ADD COLUMN bpmManual REAL"); } catch { /* exists */ }
       hiddenReady = true;
     }
     try {
@@ -171,7 +176,7 @@ export default {
         // playlist (the shared catalog - never a copy), minus your hidden rows
         const tracks = await db.prepare(
           "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, " +
-            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps, avail256 FROM tracks " +
+            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps, avail256, bpmManual FROM tracks " +
             "WHERE id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (" +
             (me.admin ? "1=1" : "owner = '' OR owner = ?1 OR id IN (SELECT id FROM playlist WHERE user = ?1)") +
             ") ORDER BY ord, added_at, name",
@@ -215,6 +220,7 @@ export default {
             tuningConfidence: r.tuningConfidence ?? null,
             key: r.songKey ?? null,
             bpm: r.bpm ?? null,
+            bpmManual: r.bpmManual ?? null,
             lufs: r.lufs ?? null,
             srcKbps: r.srcKbps || 0,
             avail256: r.avail256 || 0,
@@ -293,6 +299,7 @@ export default {
             tuningConfidence: r.tuningConfidence ?? null,
             key: r.songKey ?? null,
             bpm: r.bpm ?? null,
+            bpmManual: r.bpmManual ?? null,
             lufs: r.lufs ?? null,
             temporal: r.temporal || 0,
             renders: r.renders || 0,
@@ -388,8 +395,8 @@ export default {
           if ((used.b || 0) + est > 1073741824) return json({ error: "1GB storage limit reached" }, 403);
         }
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url, temporal, renders) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, COALESCE(?21, 0), ?22) ON CONFLICT(id) DO UPDATE SET " +
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url, temporal, renders, bpmManual) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, COALESCE(?21, 0), ?22, CASE WHEN ?24 = 1 THEN ?23 END) ON CONFLICT(id) DO UPDATE SET " +
             "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, " +
             // a plain save may never un-ship a row or clear a live stamp -
             // only an explicit download request (?20) may (Frank 2026-12-26:
@@ -416,6 +423,10 @@ export default {
             // temporal is Frank's add-time ask (present on saves = editable;
             // ABSENT keeps whatever is stored - an old client's echo must
             // not wipe the flag). renders is JOB-owned: never written here.
+            // the manual bpm: reset writes NULL, a URL swap re-measures so
+            // the override goes with the old video, an ABSENT property (an
+            // old bundle's echo) keeps the stored value
+            "bpmManual=CASE WHEN COALESCE(?4,'') <> COALESCE(tracks.orig_url,'') THEN NULL WHEN ?24 = 1 THEN ?23 ELSE tracks.bpmManual END, " +
             "temporal=COALESCE(?21, temporal)",
         );
         const tick = db.prepare(
@@ -479,6 +490,10 @@ export default {
             // stored flag), ?22 renders (job-owned, always starts at 0)
             t.temporal == null ? null : (Number(t.temporal) ? 1 : 0),
             0,
+            // ?23 the manual bpm value (null = reset), ?24 = was the
+            // property present at all (Frank 2026-12-31)
+            t.bpmManual == null ? null : Number(t.bpmManual),
+            "bpmManual" in t ? 1 : 0,
           ).run();
           // option C: stamp who asked for the cells (charged to them), and
           // clear it when the cells go (un-render drops the files AND the

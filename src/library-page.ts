@@ -1,7 +1,7 @@
 import "./library-page.css";
 
 import { allTracks, addTrack, removeTrack, type Track as CacheTrack } from "./library";
-import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, setRenderFlight, type PlayItem, type Loaded } from "./player";
+import { playItem, initPlayer, setHealHook, stageItem, analyzeBlob, setQueueRefresher, revalidateQueue, playingName, setRenderFlight, updateSongBpm, type PlayItem, type Loaded } from "./player";
 import { removeBakesFor } from "./bake";
 // this page owns the rows, so it hands the player its LIVE list - the
 // queue then follows the checkboxes (Frank 2026-12-24)
@@ -13,7 +13,8 @@ interface Track {
   id: string;
   name: string;
   tags: string[];
-  marks?: string[]; // read-only facts (256 available / rendered 256)
+  marks?: string[]; // read-only facts (256 available)
+  bpmManual?: number | null; // the manual bpm (null/absent = measured stands)
   link: string; // the full song url (any paste form resolves to it)
   url?: string; // the current copy (a replacement paste lands here too)
   origTitle: string;
@@ -632,7 +633,13 @@ function metaPill(t: Track): string {
   const cents = t.tuningCents ?? v?.cents;
   const confidence = t.tuningConfidence ?? v?.confidence;
   const key = t.key ?? v?.key;
-  const bpm = t.bpm ?? v?.bpm;
+  const measured = t.bpm ?? v?.bpm ?? null;
+  // the manual override wins (Frank 2026-12-31: "a way to click the song
+  // specs pill like the bpm 440 etc and set a manual bpm / reset (so that
+  // the song speeds up or slows down custom when mixing to 115/128/138
+  // etc)") - it drives the mixer; reset gives the measured value back
+  const manual = t.bpmManual != null && t.bpmManual > 0 ? t.bpmManual : null;
+  const bpm = manual ?? measured;
   const label = tuningLabel(confidence != null ? { cents: cents ?? 0, confidence } : undefined);
   const parts = [t.secs ? mmss(t.secs) : "", key || "", bpm ? String(Math.round(bpm)) : "", label].filter(Boolean);
   // the source-quality marker goes at the END of this pill (Frank 2026-12-31:
@@ -642,7 +649,14 @@ function metaPill(t: Track): string {
   // avail" = upstream offers 256 but this copy is the standard stream
   if ((t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
   else if ((t.marks || []).includes("256 available")) parts.push("256 avail");
-  return `<span class="badge tun${label === "432" ? " hot" : ""}" title="256 = this copy was pulled from youtube's 256 kbps premium stream (the file is mp3 V0); 256 avail = upstream offers 256 but this copy is the standard stream">${parts.map(esc).join(" · ")}</span>`;
+  const q = esc(t.id);
+  const show = (x: number | null | undefined): string => (x ? String(Math.round(x * 10) / 10) : "");
+  return `<div class="menuwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream (the file is mp3 V0); 256 avail = upstream has 256, this copy is the standard one">${parts.map(esc).join(" · ")}</button>` +
+    `<div class="menu"><div class="bpmedit">` +
+    `<input class="bpmnum" data-bpmnum="${q}" type="number" step="0.1" min="30" max="300" inputmode="decimal" value="${esc(show(bpm))}" title="the song's real bpm - the mixer derives the playback speed from it">` +
+    `<button class="badge" data-bpmset="${q}">set bpm</button>` +
+    `<button class="badge" data-bpmreset="${q}" title="back to the measured value">reset</button>` +
+    `</div><div class="bpmhint">measured ${esc(show(measured) || "?")}${manual ? " - manual wins" : ""}</div></div></div>`;
 }
 
 // the big play button = "play the playlist" from idle (Frank 2026-12-22);
@@ -766,7 +780,9 @@ function toPlayItem(t: Track): PlayItem {
         tuningConfidence: t.tuningConfidence ?? got.tuningConfidence ?? null,
         lufs: t.lufs ?? got.lufs ?? null,
         key: t.key ?? got.key ?? null,
-        bpm: t.bpm ?? got.bpm ?? null,
+        // the manual bpm wins over the votes (Frank 2026-12-31) - this is
+        // what the mixer reads
+        bpm: t.bpmManual ?? t.bpm ?? got.bpm ?? null,
       };
     },
   };
@@ -1083,6 +1099,37 @@ document.addEventListener("click", (e) => {
     const w = el.closest(".menuwrap") as HTMLElement | null;
     document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
     if (w) w.classList.add("open");
+    return;
+  }
+  // the specs pill opens the manual-bpm editor (Frank 2026-12-31: "a way to
+  // click the song specs pill like the bpm 440 etc and set a manual bpm /
+  // reset (so that the song speeds up or slows down custom when mixing to
+  // 115/128/138 etc)")
+  if (d.bpmedit !== undefined) {
+    const w = el.closest(".menuwrap") as HTMLElement | null;
+    document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+    if (w) w.classList.add("open");
+    return;
+  }
+  if (d.bpmnum !== undefined) return; // typing, not an action
+  if (d.bpmset !== undefined || d.bpmreset !== undefined) {
+    const t = trackBy(String(d.bpmset ?? d.bpmreset));
+    if (t) {
+      if (d.bpmreset !== undefined) {
+        t.bpmManual = null;
+      } else {
+        const inp = el.closest(".menuwrap")?.querySelector(".bpmnum") as HTMLInputElement | null;
+        const val = inp ? Number(inp.value) : NaN;
+        if (!(val >= 30 && val <= 300)) { say("enter a bpm between 30 and 300"); return; }
+        t.bpmManual = Math.round(val * 10) / 10;
+      }
+      saveNow(t);
+      renderRows();
+      const eff = t.bpmManual != null && t.bpmManual > 0 ? t.bpmManual : (t.bpm ?? null);
+      updateSongBpm(t.file || t.name + ".mp3", eff);
+      say(d.bpmreset !== undefined ? "bpm back to the measured value" : "manual bpm " + String(eff) + " - the mixer uses it");
+    }
+    document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
     return;
   }
   if (d.add !== undefined || d.addtags !== undefined || d.addbottom !== undefined || d.addrender !== undefined) {

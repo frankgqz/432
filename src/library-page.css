@@ -170,7 +170,10 @@ html, body {
    status + caret right. id-level: stale float/margin rules elsewhere in
    this sheet lose to source order otherwise */
 #rows .statusline .badge { float: none; margin: 0; }
-#rows .statusline .badge.tun { margin-right: auto; }
+/* the push-right rides the pill's WRAPPER (its flex child) - the manual-bpm
+   editor wrapped the pill in a .menuwrap (Frank 2026-12-31: "somehow the
+   right pills went left alignted") */
+#rows .statusline .tunwrap { margin-right: auto; }
 .statusline { align-items: center; }
 /* the actions dropdown (Frank: "a little arrow dropdown") - the panel is
    .menu; the button is .caret (a `.menu` class here would hide the button) */

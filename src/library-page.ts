@@ -651,7 +651,7 @@ function metaPill(t: Track): string {
   else if ((t.marks || []).includes("256 available")) parts.push("256 avail");
   const q = esc(t.id);
   const show = (x: number | null | undefined): string => (x ? String(Math.round(x * 10) / 10) : "");
-  return `<div class="menuwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream (the file is mp3 V0); 256 avail = upstream has 256, this copy is the standard one">${parts.map(esc).join(" · ")}</button>` +
+  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream (the file is mp3 V0); 256 avail = upstream has 256, this copy is the standard one">${parts.map(esc).join(" · ")}</button>` +
     `<div class="menu"><div class="bpmedit">` +
     `<input class="bpmnum" data-bpmnum="${q}" type="number" step="0.1" min="30" max="300" inputmode="decimal" value="${esc(show(bpm))}" title="the song's real bpm - the mixer derives the playback speed from it">` +
     `<button class="badge" data-bpmset="${q}">set bpm</button>` +

@@ -13,6 +13,7 @@ interface Track {
   id: string;
   name: string;
   tags: string[];
+  marks?: string[]; // read-only facts (256 available / rendered 256)
   link: string; // the full song url (any paste form resolves to it)
   url?: string; // the current copy (a replacement paste lands here too)
   origTitle: string;
@@ -300,7 +301,7 @@ function virtTags(t: Track): string[] {
   if (typeof b === "number" && b > 0) out.push("~" + speedBand(b));
   return out;
 }
-function allTags(t: Track): string[] { return t.tags.concat(virtTags(t)); }
+function allTags(t: Track): string[] { return t.tags.concat(t.marks || [], virtTags(t)); }
 // [id, label]: status, then major/minor, then the KEY chip (one chip for
 // all 12 semitones, popover on tap - Frank 2026-12-28), then the bpm ranges
 // the bpm ranges (Frank 2026-12-30: fold them into one "bpm" tag that expands
@@ -562,6 +563,7 @@ function renderRows(): void {
           ${quickTag ? `<button class="tagquick" data-quicktag="${esc(t.id)}" title="add '${esc(quickTag)}' to this song">+ ${esc(quickTag)}</button>` : ""}
           </div>
           <div class="tagrow">
+            ${(t.marks || []).map((m) => `<span class="pill fact" title="a fact about the file, like the key - not a tag">${esc(m)}</span>`).join("")}
             ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
             ${visit ? `<span class="menuwrap tagaddmenu">
               <button class="badge caret" data-addmenu="${esc(t.id)}" title="add this song to my playlist">\u25be</button>

@@ -186,15 +186,19 @@ export default {
           tracks: tracks.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: [
+            // the quality markers are FACTS like the key - shown, never
+            // user-editable (Frank 2026-12-31: "for these they shouldn't be
+            // tags that I can edit it should be or not be, similar to the
+            // songs key or whatever")
+            marks: [
               // "256 available" = a 256 song, rendered or not (Frank
               // 2026-12-31: "256available tag -- 256song (rendered or not)")
               ...(Number(r.srcKbps) >= 250 || Number(r.avail256) > 0 ? ["256 available"] : []),
               // done = 256 source + the whole 4-cell grid on the shelf
               // (Frank 2026-12-31: "rendered 256 is what the chip should say
               // when done")
-              ...(Number(r.srcKbps) >= 250 && Number(r.renders || 0) >= 4 ? ["rendered 256"] : []),
-              ...JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x)))],
+              ...(Number(r.srcKbps) >= 250 && Number(r.renders || 0) >= 4 ? ["rendered 256"] : [])],
+            tags: JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x))),
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",
@@ -261,15 +265,19 @@ export default {
           tracks: rows.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: [
+            // the quality markers are FACTS like the key - shown, never
+            // user-editable (Frank 2026-12-31: "for these they shouldn't be
+            // tags that I can edit it should be or not be, similar to the
+            // songs key or whatever")
+            marks: [
               // "256 available" = a 256 song, rendered or not (Frank
               // 2026-12-31: "256available tag -- 256song (rendered or not)")
               ...(Number(r.srcKbps) >= 250 || Number(r.avail256) > 0 ? ["256 available"] : []),
               // done = 256 source + the whole 4-cell grid on the shelf
               // (Frank 2026-12-31: "rendered 256 is what the chip should say
               // when done")
-              ...(Number(r.srcKbps) >= 250 && Number(r.renders || 0) >= 4 ? ["rendered 256"] : []),
-              ...JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x)))],
+              ...(Number(r.srcKbps) >= 250 && Number(r.renders || 0) >= 4 ? ["rendered 256"] : [])],
+            tags: JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x))),
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
             origUrl: r.orig_url || "",

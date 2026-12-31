@@ -317,7 +317,7 @@ const COMPUTED: Array<[string, string]> = [
   // the source-quality tags (Frank 2026-12-31): "256kbps" = the file IS the
   // Premium source, "256 available" = youtube offers it but this file is
   // the standard one (row menu -> "check 256" asks)
-  ["256 available", "256 available"], ["rendered 256", "rendered 256"],
+  ["256 available", "256 available"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
   ["~bpm", "bpm"],
@@ -416,13 +416,11 @@ function refreshCellProbe(): Promise<void> {
   const rows = state.tracks.filter((t) => t.status === "shipped" && (t.renders ?? 0) > 0 && (t.renders ?? 0) < RENDER_GRID.length);
   return Promise.all(rows.map(probeCells)).then(() => renderRows()).catch(() => renderRows());
 }
-function srcMark(t: Track): string {
-  // the Premium 256k source marker (Frank 2026-12-31: "can we indicate in
-  // the UI which songs are 256 ... something like ready 256 21·1") -
-  // format 774's opus ~256k vs the standard ~130k stream, recorded at
-  // import (srcKbps)
-  return (t.srcKbps ?? 0) >= 250 ? " 256" : "";
-}
+// the 256 marker moved to the meta pill (Frank 2026-12-31: "maybe 256
+// instead of where the ready, rendered pill is, it can be to in the bpm 440
+// pill at the end of that"); the floor is 200 because the Premium stream
+// MEASURES 220-260k (VBR) while the standard one measures 100-140k
+const SRC_256_MIN = 200;
 function cellsLabel(t: Track): string {
   const set = cellsFor(t);
   const below = RENDER_GRID.filter((r) => r < 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
@@ -489,10 +487,10 @@ function badgeFor(t: Track): string {
       // ready"), a click toggles the cell digits ("ready 21·12" - middledot
       // splits below/above the original), and every bpm cell = "rendered"
       count >= RENDER_GRID.length
-        ? `rendered${srcMark(t)}`
+        ? `rendered`
         : showAllCells && cellsFor(t).size > 0
-          ? `ready${srcMark(t)} ${cellsLabel(t)}`
-          : `ready${srcMark(t)}`
+          ? `ready ${cellsLabel(t)}`
+          : `ready`
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
@@ -638,6 +636,8 @@ function metaPill(t: Track): string {
   const bpm = t.bpm ?? v?.bpm;
   const label = tuningLabel(confidence != null ? { cents: cents ?? 0, confidence } : undefined);
   const parts = [t.secs ? mmss(t.secs) : "", key || "", bpm ? String(Math.round(bpm)) : "", label].filter(Boolean);
+  // the source-quality marker goes at the END of this pill (Frank 2026-12-31)
+  if ((t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
   return `<span class="badge tun${label === "432" ? " hot" : ""}">${parts.map(esc).join(" · ")}</span>`;
 }
 

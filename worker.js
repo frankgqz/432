@@ -192,12 +192,11 @@ export default {
             // songs key or whatever")
             marks: [
               // "256 available" = a 256 song, rendered or not (Frank
-              // 2026-12-31: "256available tag -- 256song (rendered or not)")
-              ...(Number(r.srcKbps) >= 250 || Number(r.avail256) > 0 ? ["256 available"] : []),
-              // done = 256 source + the whole 4-cell grid on the shelf
-              // (Frank 2026-12-31: "rendered 256 is what the chip should say
-              // when done")
-              ...(Number(r.srcKbps) >= 250 && Number(r.renders || 0) >= 4 ? ["rendered 256"] : [])],
+              // 2026-12-31: "256 available as a tag / 256 rendered not a tag.
+              // because that is just 256 available + rendered") - the 200
+              // floor because the Premium 774 stream MEASURES 220-260k
+              // (VBR) while the standard one measures 100-140k
+              ...(Number(r.srcKbps) >= 200 || Number(r.avail256) > 0 ? ["256 available"] : [])],
             tags: JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x))),
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
@@ -271,12 +270,11 @@ export default {
             // songs key or whatever")
             marks: [
               // "256 available" = a 256 song, rendered or not (Frank
-              // 2026-12-31: "256available tag -- 256song (rendered or not)")
-              ...(Number(r.srcKbps) >= 250 || Number(r.avail256) > 0 ? ["256 available"] : []),
-              // done = 256 source + the whole 4-cell grid on the shelf
-              // (Frank 2026-12-31: "rendered 256 is what the chip should say
-              // when done")
-              ...(Number(r.srcKbps) >= 250 && Number(r.renders || 0) >= 4 ? ["rendered 256"] : [])],
+              // 2026-12-31: "256 available as a tag / 256 rendered not a tag.
+              // because that is just 256 available + rendered") - the 200
+              // floor because the Premium 774 stream MEASURES 220-260k
+              // (VBR) while the standard one measures 100-140k
+              ...(Number(r.srcKbps) >= 200 || Number(r.avail256) > 0 ? ["256 available"] : [])],
             tags: JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x))),
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",

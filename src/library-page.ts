@@ -391,6 +391,12 @@ function cellsFor(t: Track): Set<number> {
   // main truth only (Frank 2026-12-31): which cells the SHELF holds
   return new Set<number>(cellProbe.get(t.id) || []);
 }
+function refreshCellProbe(): Promise<void> {
+  // only a PARTIAL shelf set needs a probe (0 = none, 4 = "rendered")
+  cellProbe.clear();
+  const rows = state.tracks.filter((t) => t.status === "shipped" && (t.renders ?? 0) > 0 && (t.renders ?? 0) < RENDER_GRID.length);
+  return Promise.all(rows.map(probeCells)).then(() => renderRows()).catch(() => renderRows());
+}
 function cellsLabel(t: Track): string {
   const set = cellsFor(t);
   const below = RENDER_GRID.filter((r) => r < 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
@@ -985,12 +991,7 @@ document.addEventListener("click", (e) => {
     // 2026-12-30): one click on any of them flips every one
     showAllCells = !showAllCells;
     try { localStorage.setItem("432.digits", showAllCells ? "1" : "0"); } catch { /* private mode */ }
-    if (showAllCells) {
-      cellProbe.clear();
-      // only a PARTIAL shelf set needs a probe (0 = none, 4 = "rendered")
-      const rows = state.tracks.filter((t) => t.status === "shipped" && (t.renders ?? 0) > 0 && (t.renders ?? 0) < RENDER_GRID.length);
-      void Promise.all(rows.map(probeCells)).then(() => renderRows());
-    }
+    if (showAllCells) void refreshCellProbe();
     renderRows();
     return;
   }
@@ -1585,6 +1586,9 @@ async function boot(): Promise<void> {
     $("unlockbar").hidden = true;
     render();
     say("loaded");
+    // the remembered digits pref needs its probe pass at load too (Frank
+    // 2026-12-31: "remember that prefrence")
+    if (showAllCells) void refreshCellProbe();
     void api("/api/me").then((m) => {
       const who = $("who");
       if (!who || !m) return;

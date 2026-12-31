@@ -393,6 +393,16 @@ def main(payload):
     if not src:
         raise RuntimeError("no audio came down")
 
+    # the source stream's bitrate (Frank 2026-12-31: "can we indicate in the
+    # UI which songs are 256") - format 774 (Premium, ~256k) vs the standard
+    # ~130k one; the pill marks the 256 rows
+    try:
+        pr = run(["ffprobe", "-v", "error", "-show_entries", "format=bit_rate",
+                  "-of", "default=nw=1:nk=1", src[0]])
+        t["srcKbps"] = int(round(int((pr.stdout or "0").strip() or 0) / 1000))
+    except Exception:
+        t["srcKbps"] = 0
+
     # 2. loudnorm on the bench (the only baked processing; tuning stays raw).
     #    master = mp3 V0 (Frank 2026-12-31: "v0 across the board") - V2 was
     #    plenty for a 128k source, but V0 costs nothing and holds the door

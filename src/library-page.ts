@@ -35,7 +35,8 @@ interface Track {
   // and how many 10% cells the shelf actually holds (10 = all bpm renders)
   temporal?: number;
   renders?: number;
-}
+  srcKbps?: number; // the source stream's bitrate (256 = Premium)
+  }
 
 type Tri = 1 | -1; // +1 include, -1 exclude
 
@@ -410,6 +411,13 @@ function refreshCellProbe(): Promise<void> {
   const rows = state.tracks.filter((t) => t.status === "shipped" && (t.renders ?? 0) > 0 && (t.renders ?? 0) < RENDER_GRID.length);
   return Promise.all(rows.map(probeCells)).then(() => renderRows()).catch(() => renderRows());
 }
+function srcMark(t: Track): string {
+  // the Premium 256k source marker (Frank 2026-12-31: "can we indicate in
+  // the UI which songs are 256 ... something like ready 256 21·1") -
+  // format 774's opus ~256k vs the standard ~130k stream, recorded at
+  // import (srcKbps)
+  return (t.srcKbps ?? 0) >= 250 ? " 256" : "";
+}
 function cellsLabel(t: Track): string {
   const set = cellsFor(t);
   const below = RENDER_GRID.filter((r) => r < 1 && set.has(r)).map((r) => CELL_DIGITS.get(r) || "").join("");
@@ -476,10 +484,10 @@ function badgeFor(t: Track): string {
       // ready"), a click toggles the cell digits ("ready 21·12" - middledot
       // splits below/above the original), and every bpm cell = "rendered"
       count >= RENDER_GRID.length
-        ? "rendered"
+        ? `rendered${srcMark(t)}`
         : showAllCells && cellsFor(t).size > 0
-          ? `ready ${cellsLabel(t)}`
-          : "ready"
+          ? `ready${srcMark(t)} ${cellsLabel(t)}`
+          : `ready${srcMark(t)}`
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)

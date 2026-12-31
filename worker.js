@@ -153,6 +153,9 @@ export default {
       // 2026-12-30, option C: "the renderer carries the GB weight ... so
       // some way to track who requested a specific render in the database")
       try { await db.exec("ALTER TABLE tracks ADD COLUMN rendered_by TEXT NOT NULL DEFAULT ''"); } catch { /* exists */ }
+      // the source stream's bitrate (Frank 2026-12-31: "indicate which songs
+      // are 256") - Premium 774 (~256k) vs the standard ~130k one
+      try { await db.exec("ALTER TABLE tracks ADD COLUMN srcKbps INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
       hiddenReady = true;
     }
     try {
@@ -162,7 +165,7 @@ export default {
         // playlist (the shared catalog - never a copy), minus your hidden rows
         const tracks = await db.prepare(
           "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, " +
-            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders FROM tracks " +
+            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps FROM tracks " +
             "WHERE id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (" +
             (me.admin ? "1=1" : "owner = '' OR owner = ?1 OR id IN (SELECT id FROM playlist WHERE user = ?1)") +
             ") ORDER BY ord, added_at, name",
@@ -196,6 +199,7 @@ export default {
             key: r.songKey ?? null,
             bpm: r.bpm ?? null,
             lufs: r.lufs ?? null,
+            srcKbps: r.srcKbps || 0,
             // temporal (Frank 2026-12-29): the add-time "temporal render" ask,
             // and how many of the 10% cells the shelf actually holds (the
             // pill's "origin" vs "rendered" words read this)
@@ -300,7 +304,8 @@ export default {
                 "songKey = COALESCE(?9, songKey), bpm = COALESCE(?10, bpm), lufs = COALESCE(?11, lufs), " +
                 // the temporal-render stamp (job.py): how many 10% cells now
                 // live on the shelf - only ever written by the lane
-                "renders = COALESCE(?12, renders) " +
+                "renders = COALESCE(?12, renders), " +
+                "srcKbps = COALESCE(?13, srcKbps) " +
                 "WHERE id = ?1",
             ).bind(
               id,
@@ -315,6 +320,7 @@ export default {
               t.bpm == null ? null : Number(t.bpm),
               t.lufs == null ? null : Number(t.lufs),
               t.renders == null ? null : Number(t.renders),
+              t.srcKbps == null ? null : Number(t.srcKbps),
             ).run();
           }
           return json({ saved: jrows.length });

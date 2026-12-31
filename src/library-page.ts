@@ -411,7 +411,9 @@ async function probeCells(t: Track): Promise<void> {
   await Promise.all(RENDER_GRID.map(async (r) => {
     const nnn = String(Math.round(r * 100)).padStart(3, "0");
     try {
-      const res = await fetch(`/render/${encodeURIComponent(stem + "__" + nnn + ".opus")}`, { headers: { Range: "bytes=0-0" } });
+      const res = await fetch(`/render/${encodeURIComponent(stem + "__" + nnn + ".opus")}`, {
+        headers: { ...authH(localStorage.getItem(TK) || ""), Range: "bytes=0-0" },
+      });
       if (res.ok) found.add(r);
       try { await res.body?.cancel(); } catch { /* ignore */ }
     } catch { /* missing */ }

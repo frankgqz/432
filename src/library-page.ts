@@ -316,7 +316,7 @@ const COMPUTED: Array<[string, string]> = [
   // the source-quality tags (Frank 2026-12-31): "256kbps" = the file IS the
   // Premium source, "256 available" = youtube offers it but this file is
   // the standard one (row menu -> "check 256" asks)
-  ["256kbps", "256kbps"], ["256 available", "256 available"],
+  ["256kbps", "256kbps"], ["rendered 256", "rendered 256"], ["256 available", "256 available"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
   ["~bpm", "bpm"],

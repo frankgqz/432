@@ -183,7 +183,12 @@ export default {
           tracks: tracks.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []),
+            tags: [...(Number(r.srcKbps) >= 250
+                // done = 256 source + the whole 4-cell grid on the shelf
+                // (Frank 2026-12-31: "rendered 256 is what the chip should
+                // say when done")
+                ? [Number(r.renders || 0) >= 4 ? "rendered 256" : "256kbps"]
+                : []),
               ...(Number(r.avail256) > 0 && Number(r.srcKbps) < 250 ? ["256 available"] : []),
               ...JSON.parse(r.tags || "[]")],
             url: r.imported_url || "",
@@ -252,7 +257,12 @@ export default {
           tracks: rows.results.map((r) => ({
             id: String(r.id),
             name: r.name,
-            tags: [...(Number(r.srcKbps) >= 250 ? ["256kbps"] : []),
+            tags: [...(Number(r.srcKbps) >= 250
+                // done = 256 source + the whole 4-cell grid on the shelf
+                // (Frank 2026-12-31: "rendered 256 is what the chip should
+                // say when done")
+                ? [Number(r.renders || 0) >= 4 ? "rendered 256" : "256kbps"]
+                : []),
               ...(Number(r.avail256) > 0 && Number(r.srcKbps) < 250 ? ["256 available"] : []),
               ...JSON.parse(r.tags || "[]")],
             url: r.imported_url || "",

@@ -965,7 +965,7 @@ async function pollRefresh(): Promise<void> {
       // the flash holds while MAIN still says "rendering" - a full-grid kick
       // lands 4 cells one by one and must not clear after the first (Frank
       // 2026-12-31: "still flash song rendering description at the top player")
-      const done = (row.renders ?? 0) > f.base && !(row.progress || "").startsWith("rendering");
+      const done = !!row && (row.renders ?? 0) > f.base && !(row.progress || "").startsWith("rendering");
       if (!row || done || /^failed/i.test(row.progress || "") || Date.now() - f.at > 20 * 60 * 1000) {
         flight.delete(name);
         setRenderFlight(name, false);

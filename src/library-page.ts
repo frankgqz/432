@@ -561,7 +561,6 @@ function renderRows(): void {
           ${quickTag ? `<button class="tagquick" data-quicktag="${esc(t.id)}" title="add '${esc(quickTag)}' to this song">+ ${esc(quickTag)}</button>` : ""}
           </div>
           <div class="tagrow">
-            ${(t.marks || []).map((m) => `<span class="pill fact" title="a fact about the file, like the key - not a tag">${esc(m)}</span>`).join("")}
             ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
             ${visit ? `<span class="menuwrap tagaddmenu">
               <button class="badge caret" data-addmenu="${esc(t.id)}" title="add this song to my playlist">\u25be</button>
@@ -636,9 +635,14 @@ function metaPill(t: Track): string {
   const bpm = t.bpm ?? v?.bpm;
   const label = tuningLabel(confidence != null ? { cents: cents ?? 0, confidence } : undefined);
   const parts = [t.secs ? mmss(t.secs) : "", key || "", bpm ? String(Math.round(bpm)) : "", label].filter(Boolean);
-  // the source-quality marker goes at the END of this pill (Frank 2026-12-31)
+  // the source-quality marker goes at the END of this pill (Frank 2026-12-31:
+  // "maybe 256 instead of where the ready, rendered pill is, it can be to in
+  // the bpm 440 pill at the end of that") - "256" = the COPY came from
+  // youtube's 256 kbps premium stream (the stored file is mp3 V0); "256
+  // avail" = upstream offers 256 but this copy is the standard stream
   if ((t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
-  return `<span class="badge tun${label === "432" ? " hot" : ""}">${parts.map(esc).join(" · ")}</span>`;
+  else if ((t.marks || []).includes("256 available")) parts.push("256 avail");
+  return `<span class="badge tun${label === "432" ? " hot" : ""}" title="256 = this copy was pulled from youtube's 256 kbps premium stream (the file is mp3 V0); 256 avail = upstream offers 256 but this copy is the standard stream">${parts.map(esc).join(" · ")}</span>`;
 }
 
 // the big play button = "play the playlist" from idle (Frank 2026-12-22);

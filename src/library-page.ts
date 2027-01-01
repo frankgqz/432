@@ -574,8 +574,6 @@ function renderRows(): void {
           </div>
           <div class="tagrow">
             ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
-            ${["256 downloaded", "256 available"].filter((f) => virtTags(t).includes(f))
-              .map((f) => `<span class="pill fact" title="computed from the downloaded file / the youtube ladder probe - not editable">${esc(f)}</span>`).join("")}
             ${visit ? `<span class="menuwrap tagaddmenu">
               <button class="badge caret" data-addmenu="${esc(t.id)}" title="add this song to my playlist">\u25be</button>
               <div class="menu">
@@ -942,10 +940,13 @@ function saveRow(t: Track): void {
 
 // discrete actions (blur/enter, clicks) hit the database NOW - the old
 // debounce could lose an edit to a quick refresh (Frank's report)
-function saveNow(t: Track, kick = false): void {
+function saveNow(t: Track, kick = false, renderAfter = false): void {
   window.clearTimeout(pending.get(t.id));
   pending.delete(t.id);
-  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, kick }) })
+  // renderAfter = THIS download was named as a render ask ("add and
+  // render" / the add form's pre-render box) - a plain download never
+  // renders (Frank 2027-01-01: "clicking download shouldn't auto render")
+  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, kick, renderAfter }) })
     .then(() => say("saved"))
     .catch(() => say("save failed"));
   if (t.requested && t.status !== "shipped") startPolling();
@@ -1191,6 +1192,17 @@ document.addEventListener("click", (e) => {
             void api("/api/vocab", { method: "POST", body: JSON.stringify({ tag }) });
           }
         }
+      }
+      if (d.addrender !== undefined && t.status !== "shipped") {
+        // "add and render" on a fresh row names the whole chain: the
+        // download AND the cells ride the same ask (Frank 2027-01-01)
+        t.requested = true;
+        t.temporal = 1;
+        saveNow(t, true, true);
+        say("added - downloading, then rendering the bpm cells");
+        startPolling();
+        render();
+        return;
       }
       saveNow(t);
       if (d.addrender !== undefined && t.status === "shipped" && !t.progress) {
@@ -1713,7 +1725,11 @@ function addSong(): void {
     // a temporal render option") - unchecked = origin only
     temporal: $in("addtemporal").checked ? 1 : 0,
   };
-  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
+  // the pre-render box names the whole chain: download + cells on this
+  // one ask (Frank 2027-01-01: "clicking download shouldn't auto render" -
+  // the ask rides the add, not every later download)
+  if (t.temporal) { t.requested = true; }
+  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, kick: !!t.temporal, renderAfter: !!t.temporal }) })
     .then(() => {
       state.tracks.push(t);
       $in("addurl").value = ""; $in("addtags").value = "";

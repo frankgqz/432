@@ -551,11 +551,12 @@ def main(payload):
     except Exception as e:
         print("analyze:", e, flush=True)
 
-    # temporal renders (Frank 2026-12-29: the add-time checkbox) - the 10%
-    # grid lands on the shelf as opus 256 and the cell count rides the row,
-    # so the pill can say "rendered". origin-only rows skip this entirely.
-    # the count is stamped after EVERY cell (file truth, not checkbox state)
-    if t.get("temporal"):
+    # the bpm cells land ONLY on an ask that named them on THIS download
+    # (Frank 2027-01-01: "clicking download shouldn't auto render") - the
+    # trigger carries the ask ("add and render" / the add form's pre-render
+    # box); the row's stored flag never fires renders on its own. the count
+    # is stamped after EVERY cell (file truth).
+    if payload.get("render_after"):
         def stamp(n):
             t["renders"] = n
             report()

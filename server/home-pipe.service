@@ -1,6 +1,10 @@
 [Unit]
 Description=the home-exit straw's docker-side mouth (172.17.0.1:1080 -> 127.0.0.1:1080 straw, :18877 -> jar door)
-After=network.target
+# docker.service FIRST: the relay binds 172.17.0.1 and the bridge only
+# exists once docker is up - binding earlier dies with Errno 99 and the
+# dead thread never triggers Restart=always (2027-01-01 post-mortem)
+After=network.target docker.service
+Wants=docker.service
 
 [Service]
 # the straw's port must pass the oci firewall for docker sources only

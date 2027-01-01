@@ -482,7 +482,7 @@ export default {
           // available") - metadata only: asks youtube what streams exist
           // the probe is metadata-only - it works BEFORE the download too (Frank
           // 2027-01-01: "before download - dropdown - also allow check 256")
-          const willProbe256 = body.probe256 === true && !t.progress && !!(t.link || t.origUrl || t.url);
+          const willProbe256 = body.probe256 === true && (!t.progress || String(t.progress || "").startsWith("checking")) && !!(t.link || t.origUrl || t.url);
           const willKick = body.kick === true && t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
           if (willKick) {
             const official = await officialTitle(String(t.link || t.origUrl || t.url || ""));

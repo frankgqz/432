@@ -8,6 +8,7 @@ the pipeline lives on the server now (Frank 2026-12-22: "the songs downloaded
 shouldn't be related to my computer").
 """
 import glob
+import concurrent.futures
 import json
 import os
 import re
@@ -289,7 +290,7 @@ def fetch_ladder(url, token):
     except Exception:
         live = None
     args = ["yt-dlp", "--list-formats", "--no-playlist", "--remote-components", "ejs:npm",
-            "--socket-timeout", "30", "--retries", "3", *cookie_args(), url]
+            "--socket-timeout", "20", "--retries", "2", *cookie_args(), url]
     if live:
         fresh = "/tmp/cookies-probe.txt"
         with open(fresh, "w", encoding="utf-8") as f:
@@ -355,15 +356,21 @@ def main(payload):
         # the pill's 256 slot animates while the ask runs (Frank 2027-01-01)
         t["progress"] = "checking 256"
         report()
-        live = None
-        out = fetch_ladder(url, token)
+        out = ""
         # the state machine (Frank 2027-01-01: four answers, one per song) -
         # 0 never checked, 1 available, 2 "no 256" (CONFIRMED), 3 unknown.
         # the wall rolls per request and HIDES 774 from any lesser view, so
         # a "no" needs the CONTROL: the known-256 test video asked in the
         # same breath ("are u sure that's not unknown" - the control proves
         # the premium view at THIS moment)
-        ctl = fetch_ladder("https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
+        # the pair fires TOGETHER (Frank: "that's a long time to stop") -
+        # the control must share the breath to prove this moment, and the
+        # parallel run halves the wall time
+        with concurrent.futures.ThreadPoolExecutor(2) as ex:
+            f_out = ex.submit(fetch_ladder, url, token)
+            f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
+            out = f_out.result()
+            ctl = f_ctl.result()
         if re.search(r"^774\s", out, re.M):
             t["avail256"] = 1
             ans = "available"
@@ -511,8 +518,12 @@ def main(payload):
     else:
         try:
             u = fetch_url(t)
-            out = fetch_ladder(u, token)
-            ctl = fetch_ladder("https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
+            with concurrent.futures.ThreadPoolExecutor(2) as ex:
+                f_out = ex.submit(fetch_ladder, u, token)
+                f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
+                out = f_out.result()
+                ctl = f_ctl.result()
+            ctl = ""
             if re.search(r"^774\s", out, re.M):
                 t["avail256"] = 1
                 print("256 ladder: available (%s)" % u[:60], flush=True)

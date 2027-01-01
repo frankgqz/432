@@ -274,6 +274,8 @@ input.bpmnum { width: 58px; background: #15161f; border: 1px solid #23232c; bord
 .badge.tun.manual { border-color: #b98d3f; color: #e8c37e; }
 /* the premium-lane pip (Frank 2027-01-01) - gold = premium proven, gray =
    unknown, red = standard or needs a login, hollow = never checked */
+/* button + lane dot share one grid cell (the add row is a grid) */
+.addwrap { display: inline-flex; align-items: center; }
 .lanepip { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 6px; vertical-align: middle; cursor: pointer; background: #23252f; border: 1px solid #33354280; }
 /* premium = green, non-premium = orange (like rendering), broken = red
    (Frank 2027-01-01) - the same dot language as the player's lights */

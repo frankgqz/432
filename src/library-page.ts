@@ -552,7 +552,27 @@ function badgeFor(t: Track): string {
     : `<button class="badge qoff" data-qbtn="${esc(t.id)}" title="not in the processing queue - click to request the download">download</button>`;
 }
 
-function renderRows(): void {
+// the poll's targeted patch (Frank 2027-01-01: "the screen like
+// stutterflashes" - the 3s poll rebuilt every card and re-decoded every
+// thumb mid-scroll). replaces ONLY the changed cards; returns false when
+// that is impossible (a row appeared/went missing) so the caller rebuilds.
+function patchCards(only: Set<string>, rows: Track[], rowHTML: (t: Track) => string): boolean {
+  const host = document.getElementById("rows");
+  if (!host) return false;
+  const cards = new Map<string, Element>();
+  for (const c of host.querySelectorAll(".card")) cards.set((c as HTMLElement).dataset.id ?? "", c);
+  if (cards.size !== rows.length) return false;
+  for (const t of rows) {
+    if (!cards.has(t.id)) return false;
+    if (!only.has(t.id)) continue;
+    const card = cards.get(t.id)!;
+    // never yank the input he is typing in (the caret-carry law)
+    if (card.contains(document.activeElement)) continue;
+    card.outerHTML = rowHTML(t);
+  }
+  return true;
+}
+function renderRows(only?: Set<string>): void {
   const rows = state.tracks.filter(visible);
   // keep the typing hand steady (Frank 2026-12-24): saves, moves and the
   // poller all re-render this list - the input under the caret used to be
@@ -570,7 +590,7 @@ function renderRows(): void {
   } : null;
   const mg = document.getElementById("matching");
   if (mg) mg.textContent = `${rows.length} songs matching`;
-  $("rows").innerHTML = rows.map((t) => {
+  const rowHTML = (t: Track): string => {
     const thumb = thumbOf(t.link);
     return `
     <div class="card${t.wanted ? "" : " neg"}" data-id="${esc(t.id)}">
@@ -633,7 +653,12 @@ function renderRows(): void {
         </div>
       </div>
     </div>`;
-  }).join("") || `<div class="empty">nothing matches</div>`;
+  };
+  // the poll patches only the changed cards; a full rebuild re-decodes
+  // every thumb and the grid flashes mid-scroll
+  const patched = only ? patchCards(only, rows, rowHTML) : false;
+  if (!patched) {
+  $("rows").innerHTML = rows.map(rowHTML).join("") || `<div class="empty">nothing matches</div>`;
 
   if (carry && carry.attr) {
     const again = document.querySelector(`#rows [${carry.attr}="${CSS.escape(carry.id)}"]`) as HTMLInputElement | null;
@@ -641,6 +666,7 @@ function renderRows(): void {
       again.focus();
       try { again.setSelectionRange(carry.start ?? 0, carry.end ?? 0); } catch { /* number input */ }
     }
+  }
   }
 
   const shipped = state.tracks.filter((t) => t.status === "shipped").length;
@@ -1035,9 +1061,18 @@ async function pollRefresh(): Promise<void> {
   try {
     const data = await api("/api/library");
     const byId = new Map(state.tracks.map((t) => [t.id, t]));
+    // what actually moved (Frank 2027-01-01: the stutterflash fix) - the
+    // poll patches only changed cards, and skips render entirely when
+    // nothing moved
+    const changed = new Set<string>();
+    const sig = (x: Track): string => JSON.stringify([x.progress, x.status, x.file, x.secs, x.bytes, x.requested, x.tuningCents, x.tuningConfidence, x.key, x.bpm, x.lufs, x.renders, x.temporal, x.avail256, x.srcKbps, x.bestKbps]);
+    let retag = false;
+    let added = false;
     for (const fresh of (data.tracks || []) as Track[]) {
       const old = byId.get(fresh.id);
       if (old) {
+        const before = sig(old);
+        const qBefore = qualityOf(old);
         // progress fields only - never clobber a row he's editing
         old.progress = fresh.progress;
         old.status = fresh.status;
@@ -1060,8 +1095,11 @@ async function pollRefresh(): Promise<void> {
         old.avail256 = fresh.avail256;
         old.srcKbps = fresh.srcKbps;
         old.bestKbps = fresh.bestKbps;
+        if (sig(old) !== before) changed.add(fresh.id);
+        if (qualityOf(old) !== qBefore) retag = true;
       } else {
         state.tracks.push(fresh);
+        added = true;
       }
     }
     // the flash ends when the cells land (the count grows = the file truth)
@@ -1090,7 +1128,12 @@ async function pollRefresh(): Promise<void> {
         setRenderFlight(name, true, "active");
       }
     }
-    render();
+    // targeted render (Frank 2027-01-01): only the changed cards move
+    if (added) render();
+    else if (changed.size) {
+      if (retag) renderChips();
+      renderRows(changed);
+    }
   } catch { /* offline for a moment - the next tick retries */ }
 }
 

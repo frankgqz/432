@@ -288,7 +288,6 @@ input.bpmnum { width: 58px; background: #15161f; border: 1px solid #23232c; bord
    buttons right with a border */
 .matchrow { display: flex; align-items: center; gap: 8px; }
 .matchrow #matching { color: #6b6b78; font-size: 11px; margin-right: auto; padding-left: 6px; }
-.matchrow .step { border: 1px solid #2a2a33; }
 #who .badge { color: #9fc0e0; border-color: #2c4a66; }
 /* the 256 check animation - dots in the pill's 256 slot while the ask runs
    (Frank 2027-01-01: "a checking animation in that pill") */

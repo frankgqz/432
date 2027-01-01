@@ -1173,8 +1173,16 @@ document.addEventListener("click", (e) => {
     // token is the jobs' identity; a person's logout clears it locally so
     // the honest "log in" appears
     try { localStorage.removeItem(TK); } catch { /* private mode */ }
-    void fetch("/api/auth/sign-out", { method: "POST" })
-      .then(() => location.reload())
+    // the sign-out must really clear the session cookie (Frank 2027-01-01:
+    // "after logging in, then logging out (it stays logged in)") - a bare
+    // POST with no body/type is rejected by better-auth and the cookie
+    // survives, so the app reads "still logged in" off it
+    void fetch("/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    })
+      .then((r) => { if (!r.ok) say("sign-out failed (" + r.status + ")"); return location.reload(); })
       .catch(() => location.reload());
     return;
   }

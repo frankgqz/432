@@ -246,7 +246,7 @@ export default {
           "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, " +
             "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps, avail256, bpmManual FROM tracks " +
             "WHERE id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (" +
-            (me.admin ? "1=1" : "owner = '' OR owner = ?1 OR id IN (SELECT id FROM playlist WHERE user = ?1)") +
+            "1=1" +
             ") ORDER BY ord, added_at, name",
         ).bind(me.email).all();
         const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();

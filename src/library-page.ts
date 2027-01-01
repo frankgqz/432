@@ -141,12 +141,13 @@ let plCache: Array<{ name: string; owner: string; ids: string[] }> = [];
 // state, read only - the import dropdown lives ONLY here
 let visit: { user: string; tracks: Track[] } | null = null;
 let visitBackup: Track[] | null = null;
+let curView: "library" | "playlist" = "library";
 function setView(view: "library" | "playlist"): void {
+  curView = view;
   const isLib = view === "library";
+  // the rows show in BOTH views (Frank 2027-01-01: "other people's library =
+  // global playlists") - the split is by owner in visible()
   $("pllist").hidden = isLib;
-  $("rows").hidden = !isLib;
-  const lh = document.querySelector(".listhead");
-  if (lh) (lh as HTMLElement).hidden = !isLib;
   $("tablib").classList.toggle("on", isLib);
   $("tabpl").classList.toggle("on", !isLib);
 }
@@ -239,6 +240,9 @@ function paintVisitBar(): void {
 }
 
 function visible(t: Track): boolean {
+  // the library = my adds only; the global playlists = the other owners'
+  // libraries (Frank 2027-01-01)
+  if (curView === "library" ? t.owner !== meEmail : t.owner === meEmail) return false;
   if (plFilter && !plFilter.has(t.id)) return false;
   if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.link)
     .toLowerCase().includes(state.q)) return false;
@@ -1843,6 +1847,7 @@ async function boot(): Promise<void> {
   try {
     const data = await api("/api/library");
     state.tracks = data.tracks;
+    meEmail = ((data as unknown as { me?: string }).me || "").toLowerCase();
     laneState = ((data as unknown as { lane?: { ident: string; at: number } }).lane) || null;
     state.vocab = data.vocab;
     render();

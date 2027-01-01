@@ -87,6 +87,15 @@ async function accessUser(req, env) {
   } catch { return null; }
 }
 
+// Better Auth's tables (the FGG schema) - also run before any auth request
+// (the auth route returns before the general migration)
+async function ensureAuthTables(db) {
+  await db.exec(`create table if not exists "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text not null default 'member')`);
+  await db.exec(`create table if not exists "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade)`);
+  await db.exec(`create table if not exists "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null)`);
+  await db.exec(`create table if not exists "verification" ("id" text not null primary key, "identifier" text not null, "value" text not null, "expiresAt" date not null, "createdAt" date not null, "updatedAt" date not null)`);
+}
+
 async function who(req, env) {
   const admin = (env.ADMIN_EMAIL || "frankgqz@gmail.com").toLowerCase();
   // the session first (Better Auth), then the library token (the jobs ride
@@ -187,7 +196,10 @@ export default {
     }
     // the auth door (Better Auth owns /api/auth/* - sign-in, sign-out,
     // the google callback) - reachable without a session by design
-    if (url.pathname.startsWith("/api/auth/")) return getAuth(env).handler(req);
+    if (url.pathname.startsWith("/api/auth/")) {
+      await ensureAuthTables(env.DB);
+      return getAuth(env).handler(req);
+    }
     const me = await who(req, env);
     if (!me) return json({ error: "unauthorized" }, 401);
 
@@ -219,11 +231,7 @@ export default {
       // the premium-lane pip's memory (Frank 2027-01-01: "how do I visually
       // see if a premium cookie is active")
       await db.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
-      // Better Auth's tables (the FGG schema)
-      await db.exec(`create table if not exists "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text not null default 'member')`);
-      await db.exec(`create table if not exists "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade)`);
-      await db.exec(`create table if not exists "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null)`);
-      await db.exec(`create table if not exists "verification" ("id" text not null primary key, "identifier" text not null, "value" text not null, "expiresAt" date not null, "createdAt" date not null, "updatedAt" date not null)`);
+      await ensureAuthTables(db);
       hiddenReady = true;
     }
     try {

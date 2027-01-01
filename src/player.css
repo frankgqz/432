@@ -94,7 +94,7 @@
 }
 
 #keyName {
-  font-size: 0.66rem;
+  font-size: 10px;
   color: var(--dim);
 }
 
@@ -159,7 +159,7 @@
    status of rendering of the next song. maybe a dot, flashing dot, orange
    dot etc.") */
 #bakeq {
-  font-size: 0.62rem;
+  font-size: 10px;
   color: var(--dim);
   white-space: nowrap;
   overflow: hidden;
@@ -183,7 +183,7 @@
 }
 
 #title {
-  font-size: 1.05rem;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -225,7 +225,7 @@
 
 #times {
   font-variant-numeric: tabular-nums;
-  font-size: 0.78rem;
+  font-size: 10px;
   color: var(--dim);
   letter-spacing: 0.02em;
 }
@@ -244,7 +244,7 @@
   background: var(--card);
   border: 1px solid var(--line);
   color: var(--ink);
-  font-size: 0.95rem;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
   transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
@@ -265,7 +265,7 @@
   background: var(--ink);
   border-color: transparent;
   color: #0b0b0e;
-  font-size: 1.15rem;
+  font-size: 16px;
   box-shadow: 0 6px 18px rgba(244, 244, 246, 0.16);
 }
 
@@ -301,7 +301,7 @@ label.bake {
   align-items: center;
   gap: 5px;
   height: 28px;
-  font-size: 0.8rem;
+  font-size: 14px;
 }
 label.bake input {
   accent-color: var(--accent, #2f6df6);
@@ -338,7 +338,7 @@ label.bake input {
 
 .micro {
   letter-spacing: 0.12em;
-  font-size: 0.55rem;
+  font-size: 10px;
   color: var(--dim);
 }
 
@@ -356,7 +356,7 @@ label.bake input {
   background: var(--card);
   color: var(--ink);
   font-weight: 700;
-  font-size: 0.82rem;
+  font-size: 12px;
   letter-spacing: 0.08em;
   cursor: pointer;
   flex-shrink: 0;
@@ -475,11 +475,11 @@ label.bake input {
 .tbtn {
   width: 34px;
   height: 34px;
-  font-size: 0.85rem;
+  font-size: 14px;
 }
 
 .tbtn.big {
   width: 40px;
   height: 40px;
-  font-size: 1rem;
+  font-size: 16px;
 }

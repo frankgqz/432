@@ -18,15 +18,15 @@ body {
   flex-direction: column;
   gap: 11px;
 }
-h1 { font-size: 18px; margin: 0; letter-spacing: 0.02em; }
+h1 { font-size: 16px; margin: 0; letter-spacing: 0.02em; }
 .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 2px 0 8px; }
 [hidden] { display: none !important; }
 .card.dragging { opacity: .8; box-shadow: 0 10px 22px rgba(0, 0, 0, .4); cursor: grabbing; position: relative; z-index: 5; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .card.dropbefore { box-shadow: inset 0 2px 0 #4a7fb5; }
 .card.dropafter { box-shadow: inset 0 -2px 0 #4a7fb5; }
-.cap { font-size: 11px; color: #6b6b78; margin-bottom: 6px; }
-.hint { font-size: 11px; color: #6b6b78; }
-#counts { font-size: 11px; color: #6b6b78; }
+.cap { font-size: 12px; color: #6b6b78; margin-bottom: 6px; }
+.hint { font-size: 12px; color: #6b6b78; }
+#counts { font-size: 12px; color: #6b6b78; }
 #libhead { display: flex; gap: 8px; }
 #libhead .tabbtn { flex: 1; text-align: center; opacity: .55; padding: 10px 14px; }
 #libhead .tabbtn.on { opacity: 1; border-color: #4a7fb5; color: #9fc0e0; }

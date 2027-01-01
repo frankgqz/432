@@ -554,6 +554,9 @@ function renderRows(): void {
           <div class="menuwrap">
             <button class="badge caret" data-menu="${esc(t.id)}" title="more actions">▾</button>
             <div class="menu">
+              ${t.status !== "shipped" && !t.progress ? `<button class="badge" data-dl="${esc(t.id)}|file" title="get the file - key and bpm stay as they are">download</button>` : ""}
+              ${t.status !== "shipped" && !t.progress ? `<button class="badge" data-dl="${esc(t.id)}|render" title="get the file and build the bpm cells">download &amp; render</button>` : ""}
+              ${t.status !== "shipped" && !t.progress ? `<button class="badge" data-dl="${esc(t.id)}|analyze" title="get the file and measure key, bpm and loudness">download &amp; analyze</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge playbtn" data-play="${esc(t.id)}" title="open the player and play this song">play</button>` : ""}
               ${t.status === "shipped" || (t.progress || "").startsWith("failed") ? `<button class="badge redl" data-redl="${esc(t.id)}" title="download it again from youtube">redownload</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-votes="${esc(t.id)}" title="measure key, bpm and loudness again (this device)">re-analyze</button>` : ""}
@@ -1341,6 +1344,28 @@ document.addEventListener("click", (e) => {
   if (d.want !== undefined) {
     const t = trackBy(d.want);
     if (t) { t.wanted = !t.wanted; saveNow(t); render(); revalidateQueue(); }
+    return;
+  }
+  if (d.dl !== undefined) {
+    // the download verbs (Frank 2027-01-01: "for an undownload song, the
+    // dropdown should have download, download & render, download &
+    // analyze") - each names its stages: the file / + the bpm cells /
+    // + the votes. a bare download on a song that has no measurements
+    // still measures (the job's rule - a song must land usable)
+    const [id, mode] = String(d.dl).split("|");
+    const t = trackBy(id);
+    if (t) {
+      t.requested = true;
+      if ((t.progress || "").startsWith("failed")) t.progress = "";
+      void api("/api/library", {
+        method: "POST",
+        body: JSON.stringify({ track: t, kick: true, renderAfter: mode === "render", analyze: mode === "analyze" }),
+      }).then(() => {
+        say(mode === "render" ? "downloading - then the bpm cells" : mode === "analyze" ? "downloading - then measuring" : "downloading");
+        startPolling();
+        renderRows();
+      }).catch(() => say("request failed"));
+    }
     return;
   }
   if (d.qbtn !== undefined) {

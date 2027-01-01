@@ -545,11 +545,15 @@ def main(payload):
     # votes should be done on initial download") - the same analyzers the app
     # runs, under deno, on the master we just built. a second report carries
     # them; the shelf stays shippable while they compute.
-    try:
-        t.update(analyze(master))
-        report()
-    except Exception as e:
-        print("analyze:", e, flush=True)
+    # the votes (key/bpm/loudness) always run for a song that has none -
+    # it must land usable. otherwise only the "download & analyze" ask
+    # refreshes them (Frank 2027-01-01: the download verbs)
+    if payload.get("analyze") or not (t.get("bpm") or t.get("songKey")):
+        try:
+            t.update(analyze(master))
+            report()
+        except Exception as e:
+            print("analyze:", e, flush=True)
 
     # the bpm cells land ONLY on an ask that named them on THIS download
     # (Frank 2027-01-01: "clicking download shouldn't auto render") - the

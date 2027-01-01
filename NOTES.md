@@ -480,6 +480,49 @@
 · tsc needs `node scripts/ensure-natives.mjs` first
  (typescript-linux-x64).
 
+## The download verbs & the source facts (2027-01-01)
+· Downloads never render (Frank: "clicking download shouldn't auto
+ render"). the render ask rides the NAMED action's trigger
+ (`render_after` on the kick): "add and render" and the
+ "download & render" verb. the row's `temporal` flag is metadata
+ only; the pre-render checkbox is QUEUE-AHEAD ("as a song is
+ streaming it queues the next"), never a download trigger.
+· The download verbs (Frank: "for an undownload song, the dropdown
+ should have download, download & render, download & analyze") -
+ `data-dl="id|mode"` on the row menu for idle un-shipped rows; one
+ kick per mode: the file / + the bpm cells (`render_after`) / +
+ the votes (`analyze`). the votes always run for a song with no
+ measurements (it must land usable), otherwise only on the
+ & analyze ask (`job.py`'s gate at ship).
+· The source facts are TWO computed tags, top-filter chips only
+ (Frank: "those should only be in the top filter ... song panel tags
+ are like custom tags only"): `256 downloaded` = this copy MEASURES
+ >= 200 kbps (ffprobe at analysis - the same fact as the pill's
+ `256`), `256 available` = youtube's ladder offers 774. the ladder is
+ captured AT DOWNLOAD TIME (`job.py` `fetch_ladder`) or by the row's
+ `check 256` - no sweeps, no loops.
+· Vocabulary: `shipped` -> `downloaded` (chip + counts line); the
+ badge word `ready` -> `downloaded`. badge words now: downloaded /
+ downloaded 21·12 / rendered / queued / download.
+· Manual bpm: `bpmManual` (NULL = measured stands) wins in the pill
+ AND the mixer; the pill is the door (click: set / reset). a
+ pasted-URL replacement clears it (same rule as votes).
+· The premium-lane dot sits next to "add to library": green = premium
+ proven, orange = non-premium (`#e0a33e`, the render orange), red =
+ broken, hollow = never checked; click re-checks. its state rides the
+ job's own report() (`lane` in the body) - a parallel POST 401'd on a
+ token report() accepted (unresolved; one channel now).
+· Option C quota: `rendered_by` stamps who asked for the cells and
+ the quota sums `secs*32000*renders` for that member; un-render
+ clears the name. 15 pre-ledger songs (~440MB of cells) carry no
+ name - nobody is charged for those.
+· UI copy law (Frank 2027-01-01): hover text / tooltips speak to the
+ APP'S AUDIENCE - plain words only. dev rationale ("never a download
+ trigger (Frank ...)") belongs in code comments, never in `title=`.
+· Scar: the toolchain masks `TOKEN=<...>` literals in WRITTEN files
+ (an assignment came out `API_TOKEN=*** every job start) - assemble
+ token assignments instead (`globals()["API_TOKEN"] = token`).
+
 ## Open threads
 → The remote loader is LIVE: worker `/audio/<file>` → `audio.gqz.app`
  (tunnel `33e0ac16`) → the shelf. Remaining: PWA icons.

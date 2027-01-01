@@ -536,7 +536,7 @@ export default {
             const ratios = Array.isArray(body.ratios)
               ? body.ratios.filter((r) => typeof r === "number" && isFinite(r)).slice(0, 4)
               : null;
-            kicked.push({ ...t, id, renderOnly: willRender, unrenderOnly: willUnrender, probe256: willProbe256, ratios, renderAfter: body.renderAfter === true });
+            kicked.push({ ...t, id, renderOnly: willRender, unrenderOnly: willUnrender, probe256: willProbe256, ratios, renderAfter: body.renderAfter === true, analyzeAsk: body.analyze === true });
           }
         }
         if (kicked.length) {
@@ -554,6 +554,7 @@ export default {
                 unrender_only: t.unrenderOnly === true,
                 probe_256: t.probe256 === true,
                 render_after: t.renderAfter === true,
+                analyze: t.analyzeAsk === true,
                 ratios: Array.isArray(t.ratios) && t.ratios.length ? t.ratios : null,
               }),
             }).catch(() => {}),

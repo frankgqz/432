@@ -85,7 +85,10 @@
         </div>
         <div class="row">
           <input id="addtags" placeholder="tags, comma separated" list="taglist" />
-          <label class="ck" title="pre-render: as a song is streaming it queues the next - never a download trigger (Frank 2027-01-01)">
+          <!-- the tick marks the song for queue-ahead; downloads never read it
+               (Frank 2027-01-01) - the rationale lives here, the hover text
+               speaks to the app's audience -->
+          <label class="ck" title="as a song is streaming it queues the next">
             <input type="checkbox" id="addtemporal" /><span>bpm pre-render</span>
           </label>
         </div>

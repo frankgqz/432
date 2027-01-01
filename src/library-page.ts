@@ -533,7 +533,7 @@ function renderRows(): void {
     end: ae.selectionEnd,
   } : null;
   const mg = document.getElementById("matching");
-  if (mg) mg.textContent = `${rows.length} matching`;
+  if (mg) mg.textContent = `${rows.length} songs matching`;
   $("rows").innerHTML = rows.map((t) => {
     const thumb = thumbOf(t.link);
     return `

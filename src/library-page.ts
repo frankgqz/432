@@ -39,6 +39,7 @@ interface Track {
   renders?: number;
   srcKbps?: number; // the source stream's bitrate (256 = Premium)
   avail256?: number; // 1 = youtube offers the 256 stream for the url
+  bestKbps?: number; // the top audio rate youtube offers (the audio quality fact)
   }
 
 type Tri = 1 | -1; // +1 include, -1 exclude
@@ -310,15 +311,29 @@ function virtTags(t: Track): string[] {
   // while a re-download is in flight ("it should only say 256 [when] the
   // song downloaded is 256 (around analysis time)"); "256 available" =
   // youtube offers the 256 stream for the url (the ladder probe)
-  // one bucket per song (Frank 2027-01-01): the "256" tag = youtube HOLDS
-  // a 256 version - "this includes 256 downloaded or 256 checked not
-  // downloaded" (Frank). a confirmed "no 256" carries NO tag: it is the
-  // 256 tag reversed (Frank 2027-01-01: "remove no256 tag, same as 256 tag
-  // reversed") - only the wall-blind answer keeps its own tag
-  if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) out.push("256");
-  else if ((t.avail256 ?? 0) === 1) out.push("256");
-  else if ((t.avail256 ?? 0) === 3) out.push("256 unknown");
+  // the rate IS the tag (Frank 2027-01-01: "the tags are 'audio quality'
+  // they just fit into there as 256k or whatever")
+  out.push(qualityOf(t));
   return out;
+}
+// the audio quality of a song (Frank 2027-01-01: "why don't we show just
+// the highest rate that youtube has... the chip undernear the song's photo,
+// it would say 256k") - the top audio row youtube offers; the 256k bucket
+// keeps the union (the copy measures 256 OR youtube offers 256); "?" = not
+// yet known (lazy fill: it lands on the next check or download)
+function qualityOf(t: Track): string {
+  const best = t.bestKbps ?? 0;
+  if (best >= 200 || (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN)) return "256k";
+  if (best > 0) return best + "k";
+  return "?";
+}
+// the rates actually found in the library (the audio quality popover's
+// values) - "?" first, then the rates high to low
+function qualityVals(): Array<[string, string]> {
+  const ids = new Set<string>();
+  for (const t of state.tracks) ids.add(qualityOf(t));
+  const nums = [...ids].filter((x) => x !== "?").sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+  return [...(ids.has("?") ? ([["?", "?"]] as Array<[string, string]>) : []), ...nums.map((x) => [x, x] as [string, string])];
 }
 function allTags(t: Track): string[] { return t.tags.concat(t.marks || [], virtTags(t)); }
 // [id, label]: status, then major/minor, then the KEY chip (one chip for
@@ -333,11 +348,10 @@ const COMPUTED: Array<[string, string]> = [
   ["~playlist", "playlist"],
   ["~shipped", "downloaded"],
   ["~rendered", "rendered"],
-  // the two source facts (Frank 2027-01-01): "256 downloaded" = the copy
-  // measures 256, "256 available" = youtube offers the 256 stream for the
-  // url (download-time capture or the row menu -> "check 256")
-  ["256", "256"],
-  ["256 unknown", "256 unknown"],
+  // the audio quality chip (Frank 2027-01-01: "the tag would be `audio
+  // quality`... opens a popover like bpm/key, to select the different ones,
+  // same style") - one chip for every rate found in the library
+  ["~quality", "audio quality"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
   ["~bpm", "bpm"],
@@ -398,7 +412,25 @@ function renderChips(): void {
       `${mark} ${esc(label)}<span class="n">${n}</span></button>` +
       `<div class="menu bpmmenu">${picks}</div></div>`;
   };
-  $("chips").innerHTML = COMPUTED.map(([id, label]) => id === "~key" ? keyChip() : id === "~bpm" ? bpmChip() : bubble(id, label, false)).join("") +
+  // the audio quality chip (Frank 2027-01-01) - one chip for every rate
+  // found in the library, popover on tap - mirrors the bpm/key chips
+  const qualityChip = (): string => {
+    const vals = qualityVals();
+    const sel = vals.find(([id]) => state.filterTags.has(id));
+    const st = sel ? state.filterTags.get(sel[0]) : undefined;
+    const cls = st === 1 ? " plus" : st === -1 ? " minus" : "";
+    const mark = st === 1 ? "+" : st === -1 ? "\u2212" : "";
+    const label = sel ? sel[1] : "audio quality";
+    const n = sel ? (counts.get(sel[0]) || 0)
+      : vals.reduce((s, [id]) => s + (counts.get(id) || 0), 0);
+    const picks = vals.map(([id, lab]) =>
+      `<button class="chip" data-qualpick="${esc(id)}">${esc(lab)}` +
+      `<span class="n">${counts.get(id) || 0}</span></button>`).join("");
+    return `<div class="menuwrap"><button class="chip${cls}" data-qualchip="1" title="filter by audio quality">` +
+      `${mark} ${esc(label)}<span class="n">${n}</span></button>` +
+      `<div class="menu keymenu">${picks}</div></div>`;
+  };
+  $("chips").innerHTML = COMPUTED.map(([id, label]) => id === "~key" ? keyChip() : id === "~bpm" ? bpmChip() : id === "~quality" ? qualityChip() : bubble(id, label, false)).join("") +
     state.vocab.map((tag) => bubble(tag, tag, true)).join("");
   const dl = $("taglist");
   dl.innerHTML = state.vocab.map((t) => `<option value="${esc(t)}">`).join("");
@@ -574,7 +606,7 @@ function renderRows(): void {
               ${t.status === "shipped" ? `<button class="badge" data-svotes="${esc(t.id)}" title="measure key, bpm and loudness again (the server, librosa)">re-analyze (server)</button>` : ""}
               ${t.status === "shipped" && (t.renders ?? 0) < RENDER_GRID.length ? `<button class="badge" data-render="${esc(t.id)}" title="render every bpm cell (0.8-1.2) on the server - playback never stretches">bpm pre-render</button>` : ""}
               ${(t.renders ?? 0) > 0 ? `<button class="badge" data-unrender="${esc(t.id)}" title="deletes the bpm renders">unrender</button>` : ""}
-              ${(t.status === "shipped" || !t.progress || /^checking/i.test(t.progress || "")) ? `<button class="badge" data-probe256="${esc(t.id)}" title="ask youtube whether a 256 kbps variant exists - metadata only, no download">check 256</button>` : ""}
+              ${(t.status === "shipped" || !t.progress || /^checking/i.test(t.progress || "")) ? `<button class="badge" data-probe256="${esc(t.id)}" title="ask youtube for this song's best audio quality - metadata only, no download">check audio quality</button>` : ""}
               ${t.status === "shipped" ? `<button class="badge" data-undl="${esc(t.id)}" title="frees the space - the row stays and can be downloaded again">undownload</button>` : ""}
               ${t.link ? `<a class="badge open" href="${esc(openOf(t.link))}" target="_blank" rel="noopener">open</a>` : ""}
               <button class="badge" data-rm="${esc(t.id)}" title="removes it from your playlist; the file stays while others have it">remove</button>
@@ -699,13 +731,12 @@ function metaPill(t: Track): string {
   // slot animates dots ("a checking animation in that pill before going
   // to '' blank or '256'") - only on a check 256 click
   const checking = /^checking/i.test(t.progress || "");
-  if (!checking && t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
-  else if (!checking && (t.avail256 ?? 0) === 1) parts.push("256 available");
-  else if (!checking && (t.avail256 ?? 0) === 2) parts.push("no 256");
-  else if (!checking && (t.avail256 ?? 0) === 3) parts.push("256 unknown");
+  // the rate slot (Frank 2027-01-01: "the chip undernear the song's photo,
+  // it would say 256k") - always what youtube has; "?" = not yet known
+  if (!checking) parts.push(qualityOf(t));
   const q = esc(t.id);
   const show = (x: number | null | undefined): string => (x ? String(Math.round(x * 10) / 10) : "");
-  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream and measures it; 256 available = youtube has the 256 stream for this url; no 256 = checked from the premium lane and there is none; 256 unknown = the check could not see (the file is mp3 V0)">${parts.map(esc).join(" · ")}${checking ? ` · <span class="ckdots"><i>.</i><i>.</i><i>.</i></span>` : ""}</button>` +
+  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. the rate = the best audio quality youtube offers for this song; ? = not checked yet">${parts.map(esc).join(" · ")}${checking ? ` · <span class="ckdots"><i>.</i><i>.</i><i>.</i></span>` : ""}</button>` +
     `<div class="menu"><div class="bpmedit">` +
     `<input class="bpmnum" data-bpmnum="${q}" type="number" step="0.1" min="30" max="300" inputmode="decimal" value="${esc(show(bpm))}" title="the song's real bpm - the mixer derives the playback speed from it">` +
     `<button class="badge" data-bpmset="${q}">set bpm</button>` +
@@ -1028,6 +1059,7 @@ async function pollRefresh(): Promise<void> {
         // live - the poll copied a dozen fields but not the check's answer)
         old.avail256 = fresh.avail256;
         old.srcKbps = fresh.srcKbps;
+        old.bestKbps = fresh.bestKbps;
       } else {
         state.tracks.push(fresh);
       }
@@ -1301,6 +1333,37 @@ document.addEventListener("click", (e) => {
   // popover but put it in a negative filter state and third time clears it.
   // 4th time is like 1st time popover") - semis only, never major/minor
   // (his correction: the pitch CLASS matches both modes)
+  // the audio quality chip (Frank 2027-01-01) - mirrors the key chip: one
+  // rate at a time; the chip cycles popover -> + -> − -> clear
+  const qualPick = el.closest("[data-qualpick]") as HTMLElement | null;
+  const qualChipBtn = el.closest("[data-qualchip]") as HTMLElement | null;
+  if (qualPick !== null) {
+    const id = qualPick.dataset.qualpick!;
+    for (const [qid] of qualityVals()) state.filterTags.delete(qid); // one rate at a time
+    state.filterTags.set(id, 1);
+    render();
+    return;
+  }
+  if (qualChipBtn !== null) {
+    const sel = qualityVals().find(([qid]) => state.filterTags.has(qid));
+    if (!sel) {
+      // nothing picked yet: the popover IS the first tap
+      const wrap = qualChipBtn.closest(".menuwrap") as HTMLElement;
+      const was = wrap.classList.contains("open");
+      document.querySelectorAll(".menuwrap.open").forEach((m) => m.classList.remove("open"));
+      if (!was) {
+        wrap.classList.add("open");
+        const menu = wrap.querySelector(".keymenu") as HTMLElement | null;
+        if (menu) menu.style.top = `${qualChipBtn.getBoundingClientRect().bottom + 6}px`;
+      }
+      return;
+    }
+    const cur = state.filterTags.get(sel[0]);
+    if (cur === 1) state.filterTags.set(sel[0], -1);
+    else state.filterTags.delete(sel[0]);
+    render();
+    return;
+  }
   const keyPick = el.closest("[data-keypick]") as HTMLElement | null;
   const keyChipBtn = el.closest("[data-keychip]") as HTMLElement | null;
   if (keyPick !== null) {

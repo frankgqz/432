@@ -310,6 +310,19 @@ def analyze(path):
     return analyze_file(path)
 
 
+def top_audio_kbps(ladder):
+    """the best audio rate youtube offers - the audio quality fact (Frank
+    2027-01-01: "why don't we show just the highest rate that youtube has") -
+    the top TBR on the audio-only rows of the format ladder."""
+    best = 0
+    for line in (ladder or "").splitlines():
+        if "audio only" not in line:
+            continue
+        for m in re.finditer(r"(\d+)k\b", line):
+            best = max(best, int(m.group(1)))
+    return best
+
+
 def fetch_ladder(url, token):
     """the youtube format ladder for one url - the shared "is there a 256
     stream" tell (the "check 256" button and the download-time capture)."""
@@ -410,6 +423,8 @@ def main(payload):
                 ctl_ok = bool(re.search(r"^774\s", ctl, re.M))
                 if ctl_ok:
                     lane_stamp()
+            if re.search(r"^\d+\s", out, re.M):
+                t["bestKbps"] = top_audio_kbps(out)
             if re.search(r"^774\s", out, re.M):
                 t["avail256"] = 1
                 ans = "available"
@@ -578,6 +593,8 @@ def main(payload):
                 ctl_ok = bool(re.search(r"^774\s", ctl, re.M))
                 if ctl_ok:
                     lane_stamp()
+            if re.search(r"^\d+\s", out, re.M):
+                t["bestKbps"] = top_audio_kbps(out)
             if re.search(r"^774\s", out, re.M):
                 t["avail256"] = 1
                 print("256 ladder: available (%s)" % u[:60], flush=True)

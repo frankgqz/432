@@ -226,6 +226,8 @@ export default {
       // 2026-12-31: "a way to show 256 available") - the check's state:
       // 0 never checked, 1 available, 2 "no 256" (confirmed), 3 unknown
       try { await db.exec("ALTER TABLE tracks ADD COLUMN avail256 INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
+      // the audio quality fact (Frank 2027-01-01): the top audio rate youtube offers
+      try { await db.exec("ALTER TABLE tracks ADD COLUMN bestKbps INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
       // the manual bpm override (Frank 2026-12-31: "a way to click the song
       // specs pill like the bpm 440 etc and set a manual bpm / reset (so
       // that the song speeds up or slows down custom when mixing to
@@ -244,7 +246,7 @@ export default {
         // playlist (the shared catalog - never a copy), minus your hidden rows
         const tracks = await db.prepare(
           "SELECT id, name, tags, imported_url, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, " +
-            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps, avail256, bpmManual FROM tracks " +
+            "tuningCents, tuningConfidence, songKey, bpm, lufs, temporal, renders, srcKbps, avail256, bestKbps, bpmManual FROM tracks " +
             "WHERE id NOT IN (SELECT id FROM hidden WHERE user = ?1) AND (" +
             "1=1" +
             ") ORDER BY ord, added_at, name",
@@ -297,6 +299,7 @@ export default {
             lufs: r.lufs ?? null,
             srcKbps: r.srcKbps || 0,
             avail256: r.avail256 || 0,
+            bestKbps: r.bestKbps || 0,
             // temporal (Frank 2026-12-29): the add-time "temporal render" ask,
             // and how many of the 10% cells the shelf actually holds (the
             // pill's "origin" vs "rendered" words read this)
@@ -381,6 +384,7 @@ export default {
             renders: r.renders || 0,
             srcKbps: r.srcKbps || 0,
             avail256: r.avail256 || 0,
+            bestKbps: r.bestKbps || 0,
           })),
         });
       }
@@ -432,7 +436,8 @@ export default {
                 // live on the shelf - only ever written by the lane
                 "renders = COALESCE(?12, renders), " +
                 "srcKbps = COALESCE(?13, srcKbps), " +
-                "avail256 = COALESCE(?14, avail256) " +
+                "avail256 = COALESCE(?14, avail256), " +
+                "bestKbps = COALESCE(?15, bestKbps) " +
                 "WHERE id = ?1",
             ).bind(
               id,
@@ -449,6 +454,7 @@ export default {
               t.renders == null ? null : Number(t.renders),
               t.srcKbps == null ? null : Number(t.srcKbps),
               t.avail256 == null ? null : Number(t.avail256),
+              t.bestKbps == null ? null : Number(t.bestKbps),
             ).run();
           }
           return json({ saved: jrows.length });
@@ -483,8 +489,8 @@ export default {
           if ((used.b || 0) + est > 1073741824) return json({ error: "1GB storage limit reached" }, 403);
         }
         const stmt = db.prepare(
-          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url, temporal, renders, bpmManual) " +
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, COALESCE(?21, 0), ?22, CASE WHEN ?24 = 1 THEN ?23 END) ON CONFLICT(id) DO UPDATE SET " +
+          "INSERT INTO tracks (id, name, tags, orig_url, orig_title, requested, status, ord, secs, file, owner, bytes, progress, tuningCents, tuningConfidence, songKey, bpm, lufs, imported_url, temporal, renders, bpmManual, bestKbps) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, COALESCE(?21, 0), ?22, CASE WHEN ?24 = 1 THEN ?23 END, COALESCE(?25, 0)) ON CONFLICT(id) DO UPDATE SET " +
             "name=?2, tags=?3, orig_url=?4, orig_title=?5, requested=?6, " +
             // a plain save may never un-ship a row or clear a live stamp -
             // only an explicit download request (?20) may (Frank 2026-12-26:
@@ -499,6 +505,7 @@ export default {
             // shared") - an update must never reassign it (a re-add used to
             // clobber it to "" and drop the row out of the library tab)
             "bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, " +
+            "bestKbps=CASE WHEN ?25 > 0 THEN ?25 ELSE tracks.bestKbps END, " +
             "progress=CASE WHEN ?20 = 1 THEN ?13 ELSE tracks.progress END, " +
             // a pasted replacement URL IS a new video for this slot (Frank
             // 2026-12-24: "new url pastes replace the original url and the
@@ -591,6 +598,9 @@ export default {
             // property present at all (Frank 2026-12-31)
             t.bpmManual == null ? null : Number(t.bpmManual),
             "bpmManual" in t ? 1 : 0,
+            // ?25 the audio quality fact (Frank 2027-01-01): the top audio
+            // rate youtube offers (0 = unknown, keeps the stored value)
+            Number(t.bestKbps) || 0,
           ).run();
           // option C: stamp who asked for the cells (charged to them), and
           // clear it when the cells go (un-render drops the files AND the

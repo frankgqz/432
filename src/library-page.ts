@@ -312,10 +312,11 @@ function virtTags(t: Track): string[] {
   // youtube offers the 256 stream for the url (the ladder probe)
   // one bucket per song (Frank 2027-01-01): the "256" tag = youtube HOLDS
   // a 256 version - "this includes 256 downloaded or 256 checked not
-  // downloaded" (Frank) - then the check's no/unknown answers
+  // downloaded" (Frank). a confirmed "no 256" carries NO tag: it is the
+  // 256 tag reversed (Frank 2027-01-01: "remove no256 tag, same as 256 tag
+  // reversed") - only the wall-blind answer keeps its own tag
   if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) out.push("256");
   else if ((t.avail256 ?? 0) === 1) out.push("256");
-  else if ((t.avail256 ?? 0) === 2) out.push("no 256");
   else if ((t.avail256 ?? 0) === 3) out.push("256 unknown");
   return out;
 }
@@ -336,7 +337,6 @@ const COMPUTED: Array<[string, string]> = [
   // measures 256, "256 available" = youtube offers the 256 stream for the
   // url (download-time capture or the row menu -> "check 256")
   ["256", "256"],
-  ["no 256", "no 256"],
   ["256 unknown", "256 unknown"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],

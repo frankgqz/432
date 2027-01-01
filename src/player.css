@@ -78,7 +78,8 @@
    rounded corners. the RING follows only the part below the header line
    (Frank 2027-01-01: "the border only cover the bottom part that sticks
    below the header") - open at the top where the tab flows out of the
-   chrome, and heavier than the chrome's own faint border */
+   chrome. the edge is the chrome's own faint line, same weight (Frank:
+   "the shadow is too much, make same as top header's shadow") */
 .trayshape { position: absolute; inset: 0; width: 100%; height: 100%; }
 #trayarrow {
   position: relative;

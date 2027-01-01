@@ -1170,6 +1170,10 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.logout !== undefined) {
+    // the session AND the shared library token (Frank 2027-01-01) - the
+    // token is the jobs' identity; a person's logout clears it locally so
+    // the honest "log in" appears
+    try { localStorage.removeItem(TK); } catch { /* private mode */ }
     void fetch("/api/auth/sign-out", { method: "POST" })
       .then(() => location.reload())
       .catch(() => location.reload());

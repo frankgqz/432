@@ -164,11 +164,31 @@ async function renderPlList(): Promise<void> {
         ids: (p.ids || []).map((x) =>
           x && typeof x === "object" ? String((x as { id?: string }).id || "") : String(x)),
       }));
-    el.innerHTML = plCache.length
-      ? plCache.map((p, i) => {
+    // one panel per google user (Frank 2027-01-01: "global playlist should
+    // only show a panel per google user") - the count is their LIBRARY
+    // (the click opens it); a saved playlist's name rides your own card
+    const firstIdx = new Map<string, number>();
+    for (let i = 0; i < plCache.length; i++) {
+      const o = (plCache[i].owner || "shared").toLowerCase();
+      if (!firstIdx.has(o)) firstIdx.set(o, i);
+    }
+    for (const t of state.tracks) {
+      const o = (t.owner || "").toLowerCase();
+      if (o && !firstIdx.has(o)) firstIdx.set(o, -1);
+    }
+    const countOf = (o: string): number =>
+      state.tracks.filter((t) => (t.owner || "").toLowerCase() === o).length;
+    el.innerHTML = firstIdx.size
+      ? [...firstIdx.entries()].map(([o, i]) => {
+          const p = i >= 0 ? plCache[i] : null;
           // your own card is highlighted + renamable (Frank 2026-12-30)
-          const mine = !!meEmail && (p.owner || "").toLowerCase() === meEmail;
-          return `<div class="plcard${mine ? " mine" : ""}" data-pl="${i}"><span class="plname">${esc(p.name)}</span><span class="plowner">${esc(p.owner || "shared")}</span><span class="plcount">${p.ids.length} tracks</span>${mine ? `<button class="plrename" data-plrename="${i}" title="rename this playlist">✎</button>` : ""}</div>`;
+          const mine = !!meEmail && o === meEmail;
+          return `<div class="plcard${mine ? " mine" : ""}" data-owner="${esc(o)}">` +
+            `<span class="plname">${esc((p && p.name) || o)}</span>` +
+            `<span class="plowner">${esc(o)}</span>` +
+            `<span class="plcount">${countOf(o)} tracks</span>` +
+            (mine && p ? `<button class="plrename" data-plrename="${i}" title="rename this playlist">✎</button>` : "") +
+            `</div>`;
         }).join("")
       : `<div class="hint">no saved playlists yet</div>`;
   } catch { el.innerHTML = `<div class="hint">log in to see playlists</div>`; }
@@ -190,9 +210,9 @@ $("pllist").addEventListener("click", (e) => {
       .catch(() => say("rename failed"));
     return;
   }
-  const b = (e.target as HTMLElement).closest("[data-pl]") as HTMLElement | null;
+  const b = (e.target as HTMLElement).closest("[data-owner]") as HTMLElement | null;
   if (!b) return;
-  const p = plCache[Number(b.dataset.pl)];
+  const p = { owner: b.dataset.owner || "" };
   // open THEIR library view (Frank 2026-12-30: "when in someone else's
   // library view it should be obvious ... the 2nd down arrow for importing
   // should only exist in someone else's library view")
@@ -241,9 +261,14 @@ function paintVisitBar(): void {
 }
 
 function visible(t: Track): boolean {
-  // the library = my adds only; the global playlists = the other owners'
-  // libraries (Frank 2027-01-01)
-  if (curView === "library" ? t.owner !== meEmail : t.owner === meEmail) return false;
+  // the global tab lists PANELS only (Frank 2027-01-01: "global playlist
+  // should only show a panel per google user, and not list the songs
+  // underneath... the songs should only list when clicking on the playlist
+  // panel") - the panel click opens the visit view which lists them
+  if (!visit && curView === "playlist") return false;
+  // the library = my adds only; a VISIT lists the visited library's songs
+  // (the owner split must not hide them)
+  if (!visit && curView === "library" && t.owner !== meEmail) return false;
   if (plFilter && !plFilter.has(t.id)) return false;
   if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.link)
     .toLowerCase().includes(state.q)) return false;
@@ -589,7 +614,7 @@ function renderRows(only?: Set<string>): void {
     end: ae.selectionEnd,
   } : null;
   const mg = document.getElementById("matching");
-  if (mg) mg.textContent = `${rows.length} songs matching`;
+  if (mg) mg.textContent = curView === "playlist" && !visit ? "" : `${rows.length} songs matching`;
   const rowHTML = (t: Track): string => {
     const thumb = thumbOf(t.link);
     return `
@@ -658,7 +683,8 @@ function renderRows(only?: Set<string>): void {
   // every thumb and the grid flashes mid-scroll
   const patched = only ? patchCards(only, rows, rowHTML) : false;
   if (!patched) {
-  $("rows").innerHTML = rows.map(rowHTML).join("") || `<div class="empty">nothing matches</div>`;
+  $("rows").innerHTML = rows.map(rowHTML).join("") ||
+    (curView === "playlist" && !visit ? "" : `<div class="empty">nothing matches</div>`);
 
   if (carry && carry.attr) {
     const again = document.querySelector(`#rows [${carry.attr}="${CSS.escape(carry.id)}"]`) as HTMLInputElement | null;

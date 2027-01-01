@@ -21,6 +21,29 @@ import urllib.request
 
 API = "https://432.gqz.app"
 LANE = [""]  # the premium pip's last identity - rides report() to the library
+
+# trust a fresh lane (Frank 2027-01-01: "yes this is good") - the identity
+# probe costs a yt-dlp run on the test video and the control ladder costs a
+# second one; a premium proof inside LANE_WINDOW covers the next checks
+# (one ladder each) until the window lapses
+LANE_FILE = "/tmp/lane-fresh.json"
+LANE_WINDOW = int(os.environ.get("LANE_WINDOW", "600"))
+
+
+def lane_stamp():
+    try:
+        with open(LANE_FILE, "w") as f:
+            f.write("premium %d" % time.time())
+    except Exception:
+        pass
+
+
+def lane_fresh():
+    try:
+        parts = open(LANE_FILE).read().split()
+        return parts[0] == "premium" and (time.time() - float(parts[1])) < LANE_WINDOW
+    except Exception:
+        return False
 SHELF = os.environ.get("SHELF_DIR", "/shelf")
 COOKIES_SRC = "/app/secrets/cookies.txt"
 
@@ -118,7 +141,7 @@ def post_lane(ident, tok):
     LANE[0] = ident
 
 
-def fetch_jar(tok=""):
+def fetch_jar(tok="", identify=True):
     """fresh cookies from frank-pc's jar door (the debug browser's jar,
     riding the straw's own reverse tunnel) - asked for only when the bot
     wall says ours went stale. no timer anywhere."""
@@ -133,7 +156,13 @@ def fetch_jar(tok=""):
             jar = resp.read().decode("utf-8", "replace")
         if "# Netscape" not in jar:
             return None
+        if not identify:
+            # the lane was proven premium inside the window - the identity
+            # probe (its own yt-dlp on the test video) is not re-run
+            return jar
         ident = jar_identity(jar)
+        if ident.startswith("premium"):
+            lane_stamp()
         if EXPECT_ACCOUNT and not ident.startswith("premium"):
             print("jar identity: %s (wanted the %s premium lane)" % (ident, EXPECT_ACCOUNT), flush=True)
         else:
@@ -286,7 +315,7 @@ def fetch_ladder(url, token):
     stream" tell (the "check 256" button and the download-time capture)."""
     live = None
     try:
-        live = fetch_jar(token)
+        live = fetch_jar(token, identify=not lane_fresh())
     except Exception:
         live = None
     args = ["yt-dlp", "--list-formats", "--no-playlist", "--remote-components", "ejs:npm",
@@ -363,18 +392,26 @@ def main(payload):
         # a "no" needs the CONTROL: the known-256 test video asked in the
         # same breath ("are u sure that's not unknown" - the control proves
         # the premium view at THIS moment)
-        # the pair fires TOGETHER (Frank: "that's a long time to stop") -
-        # the control must share the breath to prove this moment, and the
-        # parallel run halves the wall time
-        with concurrent.futures.ThreadPoolExecutor(2) as ex:
-            f_out = ex.submit(fetch_ladder, url, token)
-            f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
-            out = f_out.result()
-            ctl = f_ctl.result()
+        # trust a fresh lane (Frank 2027-01-01: "yes this is good") - the
+        # pip's proof within LANE_WINDOW already saw 774 on the test video,
+        # so the check runs ONE ladder; a stale lane fires the pair TOGETHER
+        # (Frank: "that's a long time to stop") to prove that breath
+        if lane_fresh():
+            out = fetch_ladder(url, token)
+            ctl_ok = True
+        else:
+            with concurrent.futures.ThreadPoolExecutor(2) as ex:
+                f_out = ex.submit(fetch_ladder, url, token)
+                f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
+                out = f_out.result()
+                ctl = f_ctl.result()
+            ctl_ok = bool(re.search(r"^774\s", ctl, re.M))
+            if ctl_ok:
+                lane_stamp()
         if re.search(r"^774\s", out, re.M):
             t["avail256"] = 1
             ans = "available"
-        elif re.search(r"^\d+\s", out, re.M) and re.search(r"^774\s", ctl, re.M):
+        elif re.search(r"^\d+\s", out, re.M) and ctl_ok:
             t["avail256"] = 2
             ans = "no 256"
         elif re.search(r"^\d+\s", out, re.M):
@@ -518,16 +555,25 @@ def main(payload):
     else:
         try:
             u = fetch_url(t)
-            with concurrent.futures.ThreadPoolExecutor(2) as ex:
-                f_out = ex.submit(fetch_ladder, u, token)
-                f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
-                out = f_out.result()
-                ctl = f_ctl.result()
-            ctl = ""
+            # the same trust-a-fresh-lane rule as the probe (and the stray
+            # `ctl = ""` that silently killed every download-time "no 256"
+            # verdict is gone - Frank 2027-01-01 review)
+            if lane_fresh():
+                out = fetch_ladder(u, token)
+                ctl_ok = True
+            else:
+                with concurrent.futures.ThreadPoolExecutor(2) as ex:
+                    f_out = ex.submit(fetch_ladder, u, token)
+                    f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
+                    out = f_out.result()
+                    ctl = f_ctl.result()
+                ctl_ok = bool(re.search(r"^774\s", ctl, re.M))
+                if ctl_ok:
+                    lane_stamp()
             if re.search(r"^774\s", out, re.M):
                 t["avail256"] = 1
                 print("256 ladder: available (%s)" % u[:60], flush=True)
-            elif re.search(r"^\d+\s", out, re.M) and re.search(r"^774\s", ctl, re.M):
+            elif re.search(r"^\d+\s", out, re.M) and ctl_ok:
                 t["avail256"] = 2
                 print("256 ladder: no 256 (%s)" % u[:60], flush=True)
             elif re.search(r"^\d+\s", out, re.M):

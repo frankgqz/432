@@ -695,15 +695,24 @@ function renderRows(only?: Set<string>): void {
   }
   }
 
-  const shipped = state.tracks.filter((t) => t.status === "shipped").length;
-  const inq = state.tracks.filter((t) => t.status === "queued" && t.requested).length;
+  // the counts describe the VIEWED library's own songs (Frank 2027-01-01:
+  // "it should only say for that user's own songs") - my library counts my
+  // adds, a visit counts the visited library; the panels-only global tab
+  // has no single owner and shows no line
+  const scope = visit ? state.tracks
+    : curView === "library" ? state.tracks.filter((t) => t.owner === meEmail)
+    : null;
+  const shipped = scope ? scope.filter((t) => t.status === "shipped").length : 0;
+  const inq = scope ? scope.filter((t) => t.status === "queued" && t.requested).length : 0;
   // "rendered" counts SONGS fully rendered (all cells) - the same rule as
   // the rendered chip (Frank 2026-12-30: "only count the files that are
   // fully rendered, so that would be 8"); the size + 1GB line lives HERE,
   // under the library (second pass: "put the 456mb / 1gb in the line
   // underneath the library")
-  const fully = state.tracks.filter((t) => allTags(t).includes("~rendered")).length;
-  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} downloaded \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}`;
+  const fully = scope ? scope.filter((t) => allTags(t).includes("~rendered")).length : 0;
+  $("counts").textContent = scope
+    ? `${scope.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} downloaded \u00b7 ${fully} rendered \u00b7 ${librarySize(scope)} / ${accountLimitGB}`
+    : "";
   paintLanePip();
 }
 
@@ -717,8 +726,8 @@ let accountLimitGB = "1 GB";
 // who is logged in - the playlist cards highlight your own
 let meEmail = "";
 
-function librarySize(): string {
-  const bytes = state.tracks.reduce((s, t) =>
+function librarySize(rows: Track[] = state.tracks): string {
+  const bytes = rows.reduce((s, t) =>
     s + (t.bytes || 0) + (t.renders ?? 0) * (t.secs || 0) * 32000, 0);
   return bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} GB`
     : `${Math.round(bytes / 1048576)} MB`;

@@ -120,8 +120,7 @@ async function api(path: string, init?: RequestInit): Promise<any> {
     },
   });
   if (res.status === 401) {
-    $("unlockbar").hidden = false;
-    say("bad or missing token");
+    say("not signed in - use log in above");
     throw new Error("unauthorized");
   }
   return res.json();
@@ -170,7 +169,7 @@ async function renderPlList(): Promise<void> {
           return `<div class="plcard${mine ? " mine" : ""}" data-pl="${i}"><span class="plname">${esc(p.name)}</span><span class="plowner">${esc(p.owner || "shared")}</span><span class="plcount">${p.ids.length} tracks</span>${mine ? `<button class="plrename" data-plrename="${i}" title="rename this playlist">✎</button>` : ""}</div>`;
         }).join("")
       : `<div class="hint">no saved playlists yet</div>`;
-  } catch { el.innerHTML = `<div class="hint">unlock to see playlists</div>`; }
+  } catch { el.innerHTML = `<div class="hint">log in to see playlists</div>`; }
 }
 $("tablib").addEventListener("click", () => { plFilter = null; setView("library"); render(); });
 $("tabpl").addEventListener("click", () => { setView("playlist"); void renderPlList(); });
@@ -1530,7 +1529,6 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
-  if (el.id === "unlock") { unlock(); return; }
   if (el.id === "addtag") { addTag(); return; }
   if (el.id === "addbtn") { addSong(); return; }
 });
@@ -1810,13 +1808,6 @@ function addSong(): void {
     });
 }
 
-function unlock(): void {
-  state.token = $in("token").value.trim();
-  if (!state.token) return;
-  localStorage.setItem("lib432.token", state.token);
-  void boot();
-}
-
 // named snapshots lived in the bottom bar (removed 2026-12-30 - Frank:
 // "saving playlist unintuitive, might as well put a playlist of songs
 // under a certain tag"). The ticks themselves still persist per user (the
@@ -1846,7 +1837,6 @@ async function boot(): Promise<void> {
     state.tracks = data.tracks;
     laneState = ((data as unknown as { lane?: { ident: string; at: number } }).lane) || null;
     state.vocab = data.vocab;
-    $("unlockbar").hidden = true;
     render();
     say("loaded");
     // the remembered digits pref needs its probe pass at load too (Frank
@@ -1902,9 +1892,7 @@ async function boot(): Promise<void> {
       const first = playlistItems()[0];
       if (first) void first.load().catch(() => { /* the play tap retries */ });
     }
-  } catch {
-    $("unlockbar").hidden = false;
-  }
+  } catch { /* the login button at the top is the door */ }
 }
 
 // old /?play=<file> links still land on a song
@@ -1922,5 +1910,6 @@ setHealHook((name, info) => {
   renderRows();
 });
 
-if (state.token) void boot().then(() => handlePlayParam());
-else $("unlockbar").hidden = false;
+// boot unconditionally: the session cookie may already be the door (the
+// shared token is the JOBS' identity, not a person's)
+void boot().then(() => handlePlayParam());

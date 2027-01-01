@@ -68,13 +68,8 @@
       <!-- the library -->
       <header id="top">
         <div class="row">
-          <span id="who"></span>
+          <span id="who"><button class="badge" data-login="1" title="sign in with google">log in with google</button></span>
           <span id="status"></span>
-        </div>
-        <div id="unlockbar" class="row" hidden>
-          <input id="token" type="password" placeholder="library token" />
-          <button id="unlock">unlock</button>
-          <span class="hint">the key that lets this page read and write the library</span>
         </div>
       </header>
 
@@ -105,8 +100,8 @@
         </div>
         <div class="row matchrow">
           <span id="matching">0 matching</span>
-          <button id="addall" class="step" title="tick every song the search is showing into my playlist">+ all to playlist</button>
-          <button id="delall" class="step" title="take every song the search is showing out of my playlist">- all from playlist</button>
+          <button id="addall" class="badge" title="tick every song the search is showing into my playlist">+ all to playlist</button>
+          <button id="delall" class="badge" title="take every song the search is showing out of my playlist">- all from playlist</button>
         </div>
       </section>
 

@@ -145,7 +145,7 @@ export default {
 
     // the source-quality tags are DERIVED on read (Frank 2026-12-31) -
     // never stored, never counted twice
-    const DERIVED_TAGS = new Set(["256kbps", "rendered 256", "256 available"]);
+    const DERIVED_TAGS = new Set(["256kbps", "rendered 256", "256 available", "256 downloaded"]);
     const db = env.DB;
     // hidden rows: deleted from YOUR view while others' playlists still
     // depend on them (Frank 2026-12-30: "stays in catalog main library, just
@@ -206,7 +206,10 @@ export default {
               // because that is just 256 available + rendered") - the 200
               // floor because the Premium 774 stream MEASURES 220-260k
               // (VBR) while the standard one measures 100-140k
-              ...(Number(r.srcKbps) >= 200 || Number(r.avail256) > 0 ? ["256 available"] : [])],
+              // the two source facts moved to the client's virtTags (Frank
+              // 2027-01-01: "256 downloaded / 256 available ... to separate
+              // the OR") - one home, never counted twice
+              ],
             tags: JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x))),
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",
@@ -285,7 +288,10 @@ export default {
               // because that is just 256 available + rendered") - the 200
               // floor because the Premium 774 stream MEASURES 220-260k
               // (VBR) while the standard one measures 100-140k
-              ...(Number(r.srcKbps) >= 200 || Number(r.avail256) > 0 ? ["256 available"] : [])],
+              // the two source facts moved to the client's virtTags (Frank
+              // 2027-01-01: "256 downloaded / 256 available ... to separate
+              // the OR") - one home, never counted twice
+              ],
             tags: JSON.parse(r.tags || "[]").filter((x) => !DERIVED_TAGS.has(String(x))),
             url: r.imported_url || "",
             link: r.orig_url || r.imported_url || "",

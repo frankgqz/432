@@ -280,6 +280,28 @@ def analyze(path):
     return analyze_file(path)
 
 
+def fetch_ladder(url, token):
+    """the youtube format ladder for one url - the shared "is there a 256
+    stream" tell (the "check 256" button and the download-time capture)."""
+    live = None
+    try:
+        live = fetch_jar(token)
+    except Exception:
+        live = None
+    args = ["yt-dlp", "--list-formats", "--no-playlist", "--remote-components", "ejs:npm",
+            "--socket-timeout", "30", "--retries", "3", *cookie_args(), url]
+    if live:
+        fresh = "/tmp/cookies-probe.txt"
+        with open(fresh, "w", encoding="utf-8") as f:
+            f.write(live)
+        args = swap_cookie(args, fresh)
+    r = run_stream([args[0], "--proxy", PROXY] + args[1:]) if PROXY else run_stream(args)
+    if (r is None or r.returncode != 0) and PROXY:
+        print("straw down - probe direct", flush=True)
+        r = run_stream(args)
+    return ((r.stdout or "") + yerr(r)) if r else ""
+
+
 def main(payload):
     t = payload["track"]
     token = payload.get("token", "")
@@ -331,22 +353,7 @@ def main(payload):
     if payload.get("probe_256"):
         url = fetch_url(t)
         live = None
-        try:
-            live = fetch_jar(token)
-        except Exception:
-            live = None
-        args = ["yt-dlp", "--list-formats", "--no-playlist", "--remote-components", "ejs:npm",
-                "--socket-timeout", "30", "--retries", "3", *cookie_args(), url]
-        if live:
-            fresh = "/tmp/cookies-probe.txt"
-            with open(fresh, "w", encoding="utf-8") as f:
-                f.write(live)
-            args = swap_cookie(args, fresh)
-        r = run_stream([args[0], "--proxy", PROXY] + args[1:]) if PROXY else run_stream(args)
-        if (r is None or r.returncode != 0) and PROXY:
-            print("straw down - probe direct", flush=True)
-            r = run_stream(args)
-        out = ((r.stdout or "") + yerr(r)) if r else ""
+        out = fetch_ladder(url, token)
         t["avail256"] = 1 if re.search(r"^774\s", out, re.M) else 0
         t["progress"] = ""
         report()
@@ -473,6 +480,22 @@ def main(payload):
         t["srcKbps"] = int(round(int((pr.stdout or "0").strip() or 0) / 1000))
     except Exception:
         t["srcKbps"] = 0
+
+    # the upstream 256 fact is learned at DOWNLOAD time (Frank 2027-01-01:
+    # "yes at download time") - a 256 download proves youtube offered it;
+    # a standard one gets one metadata look at the ladder. an empty list is
+    # the wall, not evidence - the old value stands.
+    if (t.get("srcKbps") or 0) >= 200:
+        t["avail256"] = 1
+    else:
+        try:
+            u = fetch_url(t)
+            out = fetch_ladder(u, token)
+            if re.search(r"^\d+\s", out, re.M):
+                t["avail256"] = 1 if re.search(r"^774\s", out, re.M) else 0
+                print("256 ladder: %s (%s)" % ("available" if t["avail256"] else "no", u[:60]), flush=True)
+        except Exception as e:
+            print("256 ladder skipped: " + str(e)[:120], flush=True)
 
     # 2. loudnorm on the bench (the only baked processing; tuning stays raw).
     #    master = mp3 V0 (Frank 2026-12-31: "v0 across the board") - V2 was

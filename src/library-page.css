@@ -278,6 +278,9 @@ input.bpmnum { width: 58px; background: #15161f; border: 1px solid #23232c; bord
 .lanepip.ok { background: #d8b25c; border-color: #d8b25c; box-shadow: 0 0 6px rgba(216, 178, 92, .55); }
 .lanepip.bad { background: #c8574b; border-color: #c8574b; }
 .lanepip.warn { background: #6b6b78; border-color: #6b6b78; }
+/* the computed source facts (Frank 2027-01-01: "the tag is not a custom
+   detag one") - shown as tags with no remove x, dashed = not yours to edit */
+.tagrow .pill.fact { border-style: dashed; opacity: .9; }
 .pillx:hover { color: #e07a7a; }
 .tagadd { width: 100%; font-size: 10px; }
 /* the quick-tag split (Frank 2026-12-30): the +tag keeps its original box;

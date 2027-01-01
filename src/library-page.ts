@@ -38,6 +38,7 @@ interface Track {
   temporal?: number;
   renders?: number;
   srcKbps?: number; // the source stream's bitrate (256 = Premium)
+  avail256?: number; // 1 = youtube offers the 256 stream for the url
   }
 
 type Tri = 1 | -1; // +1 include, -1 exclude
@@ -300,6 +301,14 @@ function virtTags(t: Track): string[] {
   }
   const b = t.bpm;
   if (typeof b === "number" && b > 0) out.push("~" + speedBand(b));
+  // the two source facts (Frank 2027-01-01: "as in the tags 256 downloaded
+  // / 256 available ... to separate the OR") - "256 downloaded" = this
+  // copy MEASURES 256 (the same fact as the pill under the photo), quiet
+  // while a re-download is in flight ("it should only say 256 [when] the
+  // song downloaded is 256 (around analysis time)"); "256 available" =
+  // youtube offers the 256 stream for the url (the ladder probe)
+  if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) out.push("256 downloaded");
+  if ((t.avail256 ?? 0) > 0) out.push("256 available");
   return out;
 }
 function allTags(t: Track): string[] { return t.tags.concat(t.marks || [], virtTags(t)); }
@@ -313,11 +322,12 @@ const BPM_RANGES: Array<[string, string]> = [
 ];
 const COMPUTED: Array<[string, string]> = [
   ["~playlist", "playlist"],
-  ["~shipped", "shipped"],
+  ["~shipped", "downloaded"],
   ["~rendered", "rendered"],
-  // the source-quality tags (Frank 2026-12-31): "256kbps" = the file IS the
-  // Premium source, "256 available" = youtube offers it but this file is
-  // the standard one (row menu -> "check 256" asks)
+  // the two source facts (Frank 2027-01-01): "256 downloaded" = the copy
+  // measures 256, "256 available" = youtube offers the 256 stream for the
+  // url (download-time capture or the row menu -> "check 256")
+  ["256 downloaded", "256 downloaded"],
   ["256 available", "256 available"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
@@ -483,15 +493,16 @@ function badgeFor(t: Track): string {
           ? `the original plus ${count} of ${RENDER_GRID.length} bpm renders`
           : "the original file only"
     }">${
-      // Frank's pill words (2026-12-30, revised): the master is "ready"
+      // Frank's pill words (2026-12-30, revised; renamed 2027-01-01:
+      // "ready - rename to downloaded"): the master is "downloaded"
       // ("clicking grey download, does the dl/convert then the cell says
       // ready"), a click toggles the cell digits ("ready 21·12" - middledot
       // splits below/above the original), and every bpm cell = "rendered"
       count >= RENDER_GRID.length
         ? `rendered`
         : showAllCells && cellsFor(t).size > 0
-          ? `ready ${cellsLabel(t)}`
-          : `ready`
+          ? `downloaded ${cellsLabel(t)}`
+          : `downloaded`
     }</button>`;
   }
   // the queue is opt-in: the download button IS the door (Frank's call)
@@ -563,6 +574,8 @@ function renderRows(): void {
           </div>
           <div class="tagrow">
             ${t.tags.map((tag) => `<span class="pill">${esc(tag)}<button class="pillx" data-untag="${esc(t.id)}|${esc(tag)}" title="remove this tag">x</button></span>`).join("")}
+            ${["256 downloaded", "256 available"].filter((f) => virtTags(t).includes(f))
+              .map((f) => `<span class="pill fact" title="computed from the downloaded file / the youtube ladder probe - not editable">${esc(f)}</span>`).join("")}
             ${visit ? `<span class="menuwrap tagaddmenu">
               <button class="badge caret" data-addmenu="${esc(t.id)}" title="add this song to my playlist">\u25be</button>
               <div class="menu">
@@ -594,7 +607,7 @@ function renderRows(): void {
   // under the library (second pass: "put the 456mb / 1gb in the line
   // underneath the library")
   const fully = state.tracks.filter((t) => allTags(t).includes("~rendered")).length;
-  $("counts").innerHTML = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} shipped \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}` + lanePip();
+  $("counts").innerHTML = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} downloaded \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}` + lanePip();
 }
 
 // the shelf footprint shown next to the login ("221/1gb etc"): originals +
@@ -660,11 +673,14 @@ function metaPill(t: Track): string {
   // the bpm 440 pill at the end of that") - "256" = the COPY came from
   // youtube's 256 kbps premium stream (the stored file is mp3 V0); "256
   // avail" = upstream offers 256 but this copy is the standard stream
-  if ((t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
-  else if ((t.marks || []).includes("256 available")) parts.push("256 avail");
+  // "256" = this copy MEASURES 256 (Frank 2027-01-01: "it should only say
+  // 256 [when] the song downloaded is 256 (around analysis time)") -
+  // quiet while a re-download is in flight; upstream availability is the
+  // "256 available" tag now, not a pill suffix
+  if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
   const q = esc(t.id);
   const show = (x: number | null | undefined): string => (x ? String(Math.round(x * 10) / 10) : "");
-  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream (the file is mp3 V0); 256 avail = upstream has 256, this copy is the standard one">${parts.map(esc).join(" · ")}</button>` +
+  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream and MEASURES it (the file is mp3 V0) - upstream availability is the 256 available tag">${parts.map(esc).join(" · ")}</button>` +
     `<div class="menu"><div class="bpmedit">` +
     `<input class="bpmnum" data-bpmnum="${q}" type="number" step="0.1" min="30" max="300" inputmode="decimal" value="${esc(show(bpm))}" title="the song's real bpm - the mixer derives the playback speed from it">` +
     `<button class="badge" data-bpmset="${q}">set bpm</button>` +
@@ -907,7 +923,7 @@ async function reanalyzeServer(t: Track): Promise<void> {
 
 function playPlaylist(): Promise<void> {
   const list = playlistItems();
-  if (!list.length) { say("nothing ready yet - tick load and download first"); return Promise.resolve(); }
+  if (!list.length) { say("nothing downloaded yet - tick load and download first"); return Promise.resolve(); }
   say("loading...");
   return playItem(list, 0).then(() => say("")).catch(() => say("could not load that song"));
 }

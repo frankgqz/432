@@ -605,7 +605,8 @@ function renderRows(): void {
   // under the library (second pass: "put the 456mb / 1gb in the line
   // underneath the library")
   const fully = state.tracks.filter((t) => allTags(t).includes("~rendered")).length;
-  $("counts").innerHTML = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} downloaded \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}` + lanePip();
+  $("counts").textContent = `${state.tracks.length} songs \u00b7 ${inq} queued \u00b7 ${shipped} downloaded \u00b7 ${fully} rendered \u00b7 ${librarySize()} / ${accountLimitGB}`;
+  paintLanePip();
 }
 
 // the shelf footprint shown next to the login ("221/1gb etc"): originals +
@@ -645,9 +646,15 @@ let laneState: { ident: string; at: number } | null = null;
 // = never checked. click = re-check via the known-premium test row
 function lanePip(): string {
   const ident = laneState && laneState.ident ? laneState.ident : "";
-  const cls = ident.startsWith("premium") ? "ok" : ident.startsWith("unknown") ? "warn" : ident ? "bad" : "";
+  // the dot language (Frank 2027-01-01: "premium lane to green, non premium
+  // lane to orange (like rendering) and broken as red")
+  const cls = ident.startsWith("premium") ? "ok" : ident.startsWith("unknown") ? "bad" : ident ? "warn" : "";
   const when = laneState && laneState.at ? " · checked " + new Date(laneState.at * 1000).toTimeString().slice(0, 5) : "";
-  return ` <span class="lanepip ${cls}" data-lanecheck="1" title="${esc(ident || "the premium lane was never checked")}${esc(when)} - click: re-check"></span>`;
+  return `<span class="lanepip ${cls}" data-lanecheck="1" title="${esc(ident || "the premium lane was never checked")}${esc(when)} - click: re-check"></span>`;
+}
+function paintLanePip(): void {
+  const el = document.getElementById("lanepip");
+  if (el) el.innerHTML = lanePip();
 }
 
 function metaPill(t: Track): string {
@@ -1374,8 +1381,8 @@ document.addEventListener("click", (e) => {
   if (d.render !== undefined) {
     // render temporal (Frank 2026-12-29: "an option in dropdown to render
     // the temporal ones") - the shelf master is already there, so the lane
-    // only produces the bpm cells. the flag rides along so a future
-    // redownload re-renders too.
+    // only produces the bpm cells. the flag is just the pre-render mark
+    // now - downloads never re-render (Frank 2027-01-01).
     const t = trackBy(d.render);
     if (t && t.status === "shipped" && !t.progress) {
       t.temporal = 1;
@@ -1725,11 +1732,7 @@ function addSong(): void {
     // a temporal render option") - unchecked = origin only
     temporal: $in("addtemporal").checked ? 1 : 0,
   };
-  // the pre-render box names the whole chain: download + cells on this
-  // one ask (Frank 2027-01-01: "clicking download shouldn't auto render" -
-  // the ask rides the add, not every later download)
-  if (t.temporal) { t.requested = true; }
-  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t, kick: !!t.temporal, renderAfter: !!t.temporal }) })
+  void api("/api/library", { method: "POST", body: JSON.stringify({ track: t }) })
     .then(() => {
       state.tracks.push(t);
       $in("addurl").value = ""; $in("addtags").value = "";

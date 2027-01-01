@@ -81,11 +81,12 @@
       <section id="addsec">
         <div class="row">
           <input id="addurl" placeholder="youtube url (the version to download)" />
-          <button id="addbtn">add a song</button>
+          <button id="addbtn">add to library</button>
+          <span id="lanepip"></span>
         </div>
         <div class="row">
           <input id="addtags" placeholder="tags, comma separated" list="taglist" />
-          <label class="ck" title="render every bpm cell on the server when it imports - playback never stretches">
+          <label class="ck" title="pre-render: as a song is streaming it queues the next - never a download trigger (Frank 2027-01-01)">
             <input type="checkbox" id="addtemporal" /><span>bpm pre-render</span>
           </label>
         </div>

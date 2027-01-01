@@ -275,9 +275,11 @@ input.bpmnum { width: 58px; background: #15161f; border: 1px solid #23232c; bord
 /* the premium-lane pip (Frank 2027-01-01) - gold = premium proven, gray =
    unknown, red = standard or needs a login, hollow = never checked */
 .lanepip { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 6px; vertical-align: middle; cursor: pointer; background: #23252f; border: 1px solid #33354280; }
-.lanepip.ok { background: #d8b25c; border-color: #d8b25c; box-shadow: 0 0 6px rgba(216, 178, 92, .55); }
+/* premium = green, non-premium = orange (like rendering), broken = red
+   (Frank 2027-01-01) - the same dot language as the player's lights */
+.lanepip.ok { background: #5fd39a; border-color: #5fd39a; box-shadow: 0 0 6px rgba(95, 211, 154, .55); }
+.lanepip.warn { background: #e0a33e; border-color: #e0a33e; }
 .lanepip.bad { background: #c8574b; border-color: #c8574b; }
-.lanepip.warn { background: #6b6b78; border-color: #6b6b78; }
 /* the source facts are filter chips only (Frank 2027-01-01: "those should
    only be in the top filter ... song panel tags are like custom tags only") */
 .pillx:hover { color: #e07a7a; }

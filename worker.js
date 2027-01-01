@@ -477,7 +477,9 @@ export default {
           const willUnrender = body.unrender === true && t.status === "shipped" && !t.progress && !!t.file;
           // 256-availability probe (Frank 2026-12-31: "a way to show 256
           // available") - metadata only: asks youtube what streams exist
-          const willProbe256 = body.probe256 === true && t.status === "shipped" && !t.progress && !!(t.link || t.origUrl || t.url);
+          // the probe is metadata-only - it works BEFORE the download too (Frank
+          // 2027-01-01: "before download - dropdown - also allow check 256")
+          const willProbe256 = body.probe256 === true && !t.progress && !!(t.link || t.origUrl || t.url);
           const willKick = body.kick === true && t.requested && !t.progress && t.status !== "shipped" && (t.link || t.origUrl || t.url);
           if (willKick) {
             const official = await officialTitle(String(t.link || t.origUrl || t.url || ""));

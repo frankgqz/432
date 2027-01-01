@@ -396,30 +396,38 @@ def main(payload):
         # pip's proof within LANE_WINDOW already saw 774 on the test video,
         # so the check runs ONE ladder; a stale lane fires the pair TOGETHER
         # (Frank: "that's a long time to stop") to prove that breath
-        if lane_fresh():
-            out = fetch_ladder(url, token)
-            ctl_ok = True
-        else:
-            with concurrent.futures.ThreadPoolExecutor(2) as ex:
-                f_out = ex.submit(fetch_ladder, url, token)
-                f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
-                out = f_out.result()
-                ctl = f_ctl.result()
-            ctl_ok = bool(re.search(r"^774\s", ctl, re.M))
-            if ctl_ok:
-                lane_stamp()
-        if re.search(r"^774\s", out, re.M):
-            t["avail256"] = 1
-            ans = "available"
-        elif re.search(r"^\d+\s", out, re.M) and ctl_ok:
-            t["avail256"] = 2
-            ans = "no 256"
-        elif re.search(r"^\d+\s", out, re.M):
+        ans = ""
+        try:
+            if lane_fresh():
+                out = fetch_ladder(url, token)
+                ctl_ok = True
+            else:
+                with concurrent.futures.ThreadPoolExecutor(2) as ex:
+                    f_out = ex.submit(fetch_ladder, url, token)
+                    f_ctl = ex.submit(fetch_ladder, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", token)
+                    out = f_out.result()
+                    ctl = f_ctl.result()
+                ctl_ok = bool(re.search(r"^774\s", ctl, re.M))
+                if ctl_ok:
+                    lane_stamp()
+            if re.search(r"^774\s", out, re.M):
+                t["avail256"] = 1
+                ans = "available"
+            elif re.search(r"^\d+\s", out, re.M) and ctl_ok:
+                t["avail256"] = 2
+                ans = "no 256"
+            elif re.search(r"^\d+\s", out, re.M):
+                t["avail256"] = 3
+                ans = "256 unknown (the control could not see the premium lane)"
+            else:
+                t["avail256"] = 3
+                ans = "256 unknown (the wall hid the ladder)"
+        except Exception as e:
+            # inconclusive = 256 unknown (Frank 2027-01-01: "there's no
+            # retry" / "inconclusive is 256 unknown") - the check always
+            # COMPLETES; the spin must never outlive the answer
             t["avail256"] = 3
-            ans = "unknown (the control could not see the premium lane)"
-        else:
-            t["avail256"] = 3
-            ans = "unknown (the wall hid the ladder)"
+            ans = "256 unknown (the check errored: " + str(e)[:60] + ")"
         t["progress"] = ""
         report()
         print("probe 256: %s (%s)" % (ans, url[:60]), flush=True)
@@ -579,7 +587,13 @@ def main(payload):
             elif re.search(r"^\d+\s", out, re.M):
                 t["avail256"] = 3
                 print("256 ladder: unknown (%s)" % u[:60], flush=True)
-            # else: the wall hid the ladder - the old value stands
+            else:
+                # the wall hid the ladder - inconclusive = 256 unknown when
+                # no verdict exists yet (Frank 2027-01-01: "inconclusive is
+                # 256 unknown"); an existing verdict stands (empty-list law)
+                if not (t.get("avail256") or 0):
+                    t["avail256"] = 3
+                    print("256 ladder: 256 unknown - the wall hid it (%s)" % u[:60], flush=True)
         except Exception as e:
             print("256 ladder skipped: " + str(e)[:120], flush=True)
 

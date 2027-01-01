@@ -233,6 +233,18 @@ export default {
       // that the song speeds up or slows down custom when mixing to
       // 115/128/138 etc)") - NULL = the measured value stands
       try { await db.exec("ALTER TABLE tracks ADD COLUMN bpmManual REAL"); } catch { /* exists */ }
+      // the custom tag vocabulary is per gmail login (Frank 2027-01-01:
+      // "other custom tags should be per gmail login ... when adding a
+      // (track with tags) do the tags pop up on the user's own library") -
+      // the 8 computed chips stay global. the rebuild folds the legacy
+      // shared list into the admin's vocabulary.
+      const vocabUser = await db.prepare("SELECT name FROM pragma_table_info('vocab') WHERE name = 'user'").first();
+      if (!vocabUser) {
+        await db.exec("CREATE TABLE vocab2 (user TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL, PRIMARY KEY (user, tag))");
+        await db.exec("INSERT OR IGNORE INTO vocab2 (user, tag) SELECT 'frankgqz@gmail.com', tag FROM vocab");
+        await db.exec("DROP TABLE vocab");
+        await db.exec("ALTER TABLE vocab2 RENAME TO vocab");
+      }
       // the premium-lane pip's memory (Frank 2027-01-01: "how do I visually
       // see if a premium cookie is active")
       await db.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
@@ -251,7 +263,7 @@ export default {
             "1=1" +
             ") ORDER BY ord, added_at, name",
         ).bind(me.email).all();
-        const vocab = await db.prepare("SELECT tag FROM vocab ORDER BY tag").all();
+        const vocab = await db.prepare("SELECT tag FROM vocab WHERE user = ?1 ORDER BY tag").bind(me.email).all();
         const purges = await db.prepare("SELECT name FROM purges").all();
         const pl = await db.prepare("SELECT id, wanted FROM playlist WHERE user = ?1").bind(me.email).all();
         const want = new Map(pl.results.map((r) => [r.id, !!r.wanted]));
@@ -796,10 +808,10 @@ export default {
         const tag = String(body.tag || "").trim().toLowerCase();
         if (!tag) return json({ error: "no tag" }, 400);
         if (body.op === "del") {
-          await db.prepare("DELETE FROM vocab WHERE tag = ?1").bind(tag).run();
+          await db.prepare("DELETE FROM vocab WHERE tag = ?1 AND user = ?2").bind(tag, me.email).run();
           return json({ removed: tag });
         }
-        await db.prepare("INSERT INTO vocab (tag) VALUES (?1) ON CONFLICT(tag) DO NOTHING").bind(tag).run();
+        await db.prepare("INSERT INTO vocab (user, tag) VALUES (?1, ?2) ON CONFLICT(user, tag) DO NOTHING").bind(me.email, tag).run();
         return json({ added: tag });
       }
 

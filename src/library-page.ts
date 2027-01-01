@@ -1912,6 +1912,17 @@ function handlePlayParam(): void {
   if (t) void playTrack(t);
 }
 
+// the sign-in rejection returns here (better-auth's errorURL)
+{
+  const err = new URLSearchParams(location.search).get("error");
+  if (err) {
+    say(err === "unable_to_create_user"
+      ? "that email isn't on the family list - ask Frank to add it"
+      : "sign-in failed (" + err + ")");
+    history.replaceState(null, "", location.pathname);
+  }
+}
+
 initPlayer();
 setHealHook((name, info) => {
   tuningBy.set(name, info);

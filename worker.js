@@ -38,6 +38,9 @@ function getAuth(env) {
       user: {
         additionalFields: { role: { type: "string", defaultValue: "member", input: false } },
       },
+      // the closed-list rejection lands back at the app with the code in the
+      // url - the client turns it into plain words (Frank 2027-01-01)
+      onAPIError: { errorURL: "https://432.gqz.app/" },
       databaseHooks: {
         user: {
           create: {

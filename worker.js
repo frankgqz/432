@@ -354,7 +354,9 @@ export default {
             if (ex.status === "shipped" && t.status !== "shipped") continue;
             await db.prepare(
               "UPDATE tracks SET " +
-                "progress = CASE WHEN ?2 = '' AND ?3 <> 'shipped' THEN tracks.progress ELSE ?2 END, " +
+                // a probe's own "checking" stamp may clear itself (Frank
+                // 2027-01-01) - the guard still shields live download progress
+                "progress = CASE WHEN ?2 = '' AND ?3 <> 'shipped' AND tracks.progress NOT LIKE 'checking%' THEN tracks.progress ELSE ?2 END, " +
                 "status = ?3, " +
                 "file = CASE WHEN ?4 = '' THEN tracks.file ELSE ?4 END, " +
                 "bytes = CASE WHEN ?5 > 0 THEN ?5 ELSE bytes END, " +

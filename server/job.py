@@ -396,7 +396,7 @@ def main(payload):
     if payload.get("probe_256"):
         url = fetch_url(t)
         # the pill's 256 slot animates while the ask runs (Frank 2027-01-01)
-        t["progress"] = "checking 256"
+        t["progress"] = "checking yt quality"
         report()
         out = ""
         # the state machine (Frank 2027-01-01: four answers, one per song) -

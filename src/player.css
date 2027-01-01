@@ -62,11 +62,11 @@
   display: none;
   position: absolute;
   left: 50%;
-  bottom: -12px;
+  bottom: -14px;
   transform: translateX(-50%);
   z-index: 21;
-  width: 46px;
-  height: 18px;
+  width: 55px;
+  height: 21px;
   padding: 0;
   background: none;
   border: none;
@@ -74,14 +74,17 @@
   cursor: pointer;
 }
 /* the shape is the inline SVG's two stacked paths (Frank 2026-12-30:
-   "not semicircular but rounded trapezoidal") - outer path = the outline,
-   round joins give the rounded corners */
+   "not semicircular but rounded trapezoidal") - round joins give the
+   rounded corners. the RING follows only the part below the header line
+   (Frank 2027-01-01: "the border only cover the bottom part that sticks
+   below the header") - open at the top where the tab flows out of the
+   chrome, and heavier than the chrome's own faint border */
 .trayshape { position: absolute; inset: 0; width: 100%; height: 100%; }
 #trayarrow {
   position: relative;
   color: rgba(244, 244, 246, 0.52);
-  font-size: 9px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 21px;
 }
 #app.stuck .tray { display: inline-flex; align-items: center; justify-content: center; }
 #app.stuck.tray-open #extras {

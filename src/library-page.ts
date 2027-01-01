@@ -994,7 +994,9 @@ function inFlight(): boolean {
     const p = t.progress || "";
     // "rendering k/N" is a live lane phase too (Frank 2026-12-29) - without
     // it the poller stopped mid-render and the pill froze
-    return p.startsWith("downloading") || p === "converting" || p === "uploading" || p.startsWith("rendering");
+    // "checking 256" is a live phase too (Frank 2027-01-01: the pill's dots
+    // froze until a manual refresh - the check outlived the 30s grace)
+    return p.startsWith("downloading") || p === "converting" || p === "uploading" || p.startsWith("rendering") || p.startsWith("checking");
   });
 }
 
@@ -1022,6 +1024,10 @@ async function pollRefresh(): Promise<void> {
         // or the row stays "rendering" forever (Frank 2026-12-29)
         old.renders = fresh.renders;
         old.temporal = fresh.temporal;
+        // the pill's 256 slot too (Frank 2027-01-01: the verdict never moved
+        // live - the poll copied a dozen fields but not the check's answer)
+        old.avail256 = fresh.avail256;
+        old.srcKbps = fresh.srcKbps;
       } else {
         state.tracks.push(fresh);
       }

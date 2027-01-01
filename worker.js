@@ -494,7 +494,11 @@ export default {
             "status=CASE WHEN ?20 = 1 THEN ?7 ELSE tracks.status END, " +
             "ord=?8, secs=CASE WHEN ?20 = 1 THEN ?9 WHEN ?9 > 0 THEN ?9 ELSE tracks.secs END, " +
             "file=CASE WHEN ?20 = 1 THEN ?10 ELSE tracks.file END, " +
-            "owner=?11, bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, " +
+            // owner is FIXED at insert (Frank 2027-01-01: "the current
+            // library belongs to frankgqz@gmail.com" / "no such thing as
+            // shared") - an update must never reassign it (a re-add used to
+            // clobber it to "" and drop the row out of the library tab)
+            "bytes=CASE WHEN ?12 > 0 THEN ?12 ELSE bytes END, " +
             "progress=CASE WHEN ?20 = 1 THEN ?13 ELSE tracks.progress END, " +
             // a pasted replacement URL IS a new video for this slot (Frank
             // 2026-12-24: "new url pastes replace the original url and the
@@ -566,7 +570,10 @@ export default {
             Number(t.ord) || 0,
             Number(t.secs) || 0,
             String(t.file || ""),
-            String(t.owner ?? (me.admin ? "" : me.email)),
+            // every add belongs to the adder (Frank 2027-01-01) - the old
+            // admin-"" shelf convention made new adds ownerless and the
+            // library tab (owner === me) never showed them
+            String(t.owner || me.email),
             Number(t.bytes) || 0,
             String(t.progress ?? ""),
             t.tuningCents == null ? null : Number(t.tuningCents),

@@ -307,11 +307,11 @@ function virtTags(t: Track): string[] {
   // while a re-download is in flight ("it should only say 256 [when] the
   // song downloaded is 256 (around analysis time)"); "256 available" =
   // youtube offers the 256 stream for the url (the ladder probe)
-  // one bucket per song (Frank 2027-01-01: "every song lands in exactly
-  // one bucket") - the file fact wins; otherwise the check's answer:
-  // 1 available / 2 "no 256" (confirmed) / 3 unknown (couldn't see)
-  if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) out.push("256 downloaded");
-  else if ((t.avail256 ?? 0) === 1) out.push("256 available");
+  // one bucket per song (Frank 2027-01-01): the "256" tag = youtube HOLDS
+  // a 256 version - "this includes 256 downloaded or 256 checked not
+  // downloaded" (Frank) - then the check's no/unknown answers
+  if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) out.push("256");
+  else if ((t.avail256 ?? 0) === 1) out.push("256");
   else if ((t.avail256 ?? 0) === 2) out.push("no 256");
   else if ((t.avail256 ?? 0) === 3) out.push("256 unknown");
   return out;
@@ -332,8 +332,7 @@ const COMPUTED: Array<[string, string]> = [
   // the two source facts (Frank 2027-01-01): "256 downloaded" = the copy
   // measures 256, "256 available" = youtube offers the 256 stream for the
   // url (download-time capture or the row menu -> "check 256")
-  ["256 downloaded", "256 downloaded"],
-  ["256 available", "256 available"],
+  ["256", "256"],
   ["no 256", "no 256"],
   ["256 unknown", "256 unknown"],
   ["~major", "major"], ["~minor", "minor"],
@@ -534,6 +533,8 @@ function renderRows(): void {
     start: ae.selectionStart,
     end: ae.selectionEnd,
   } : null;
+  const mg = document.getElementById("matching");
+  if (mg) mg.textContent = `${rows.length} matching`;
   $("rows").innerHTML = rows.map((t) => {
     const thumb = thumbOf(t.link);
     return `

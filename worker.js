@@ -145,7 +145,7 @@ export default {
 
     // the source-quality tags are DERIVED on read (Frank 2026-12-31) -
     // never stored, never counted twice
-    const DERIVED_TAGS = new Set(["256kbps", "rendered 256", "256 available", "256 downloaded", "no 256", "256 unknown"]);
+    const DERIVED_TAGS = new Set(["256kbps", "rendered 256", "256 available", "256 downloaded", "256", "no 256", "256 unknown"]);
     const db = env.DB;
     // hidden rows: deleted from YOUR view while others' playlists still
     // depend on them (Frank 2026-12-30: "stays in catalog main library, just

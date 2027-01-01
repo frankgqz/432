@@ -357,10 +357,21 @@ def main(payload):
         report()
         live = None
         out = fetch_ladder(url, token)
-        t["avail256"] = 1 if re.search(r"^774\s", out, re.M) else 0
+        # a "no" only counts from the premium lane (Frank 2027-01-01: "how
+        # come the results are like different on different checks") - the
+        # wall rolls per request and HIDES 774 from any lesser view, so a
+        # lesser view proves nothing and the old answer stands
+        if re.search(r"^774\s", out, re.M):
+            t["avail256"] = 1
+            ans = "available"
+        elif re.search(r"^\d+\s", out, re.M) and LANE[0].startswith("premium"):
+            t["avail256"] = 0
+            ans = "no"
+        else:
+            ans = "unknown (the wall hid the ladder - the old answer stands)"
         t["progress"] = ""
         report()
-        print("probe 256: %s (%s)" % ("available" if t["avail256"] else "no", url[:60]), flush=True)
+        print("probe 256: %s (%s)" % (ans, url[:60]), flush=True)
         return
 
     if payload.get("render_only"):
@@ -494,9 +505,13 @@ def main(payload):
         try:
             u = fetch_url(t)
             out = fetch_ladder(u, token)
-            if re.search(r"^\d+\s", out, re.M):
-                t["avail256"] = 1 if re.search(r"^774\s", out, re.M) else 0
-                print("256 ladder: %s (%s)" % ("available" if t["avail256"] else "no", u[:60]), flush=True)
+            if re.search(r"^774\s", out, re.M):
+                t["avail256"] = 1
+                print("256 ladder: available (%s)" % u[:60], flush=True)
+            elif re.search(r"^\d+\s", out, re.M) and LANE[0].startswith("premium"):
+                t["avail256"] = 0
+                print("256 ladder: no (%s)" % u[:60], flush=True)
+            # else: a walled/lesser view says nothing - the old value stands
         except Exception as e:
             print("256 ladder skipped: " + str(e)[:120], flush=True)
 

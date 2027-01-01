@@ -18,6 +18,45 @@ function b64urlJson(s) {
   return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
 }
 
+import { betterAuth } from "better-auth";
+
+// Better Auth (Frank 2027-01-01: "instead of cloudflare access, can we use
+// better auth ... fgg I think uses betterauth too maybe u can copy") - the
+// FGG pattern: google-only sign-in over the D1 user table = the closed
+// family list
+let authInst = null;
+function getAuth(env) {
+  if (!authInst) {
+    authInst = betterAuth({
+      database: env.DB,
+      secret: env.BETTER_AUTH_SECRET,
+      baseURL: "https://432.gqz.app",
+      trustedOrigins: ["https://432.gqz.app"],
+      socialProviders: {
+        google: { clientId: env.GOOGLE_CLIENT_ID || "", clientSecret: env.GOOGLE_CLIENT_SECRET || "", prompt: "select_account" },
+      },
+      user: {
+        additionalFields: { role: { type: "string", defaultValue: "member", input: false } },
+      },
+      databaseHooks: {
+        user: {
+          create: {
+            // the closed family list - an email not already in the table may
+            // not sign in (the seed = the old Access policy's people)
+            before: async (user) => {
+              const row = await env.DB.prepare("SELECT id FROM user WHERE lower(email) = lower(?)")
+                .bind(String(user.email || "")).first();
+              if (!row) throw new Error("not on the family list");
+              return user;
+            },
+          },
+        },
+      },
+    });
+  }
+  return authInst;
+}
+
 let jwksCache = { at: 0, keys: [] };
 
 async function accessUser(req, env) {
@@ -50,6 +89,12 @@ async function accessUser(req, env) {
 
 async function who(req, env) {
   const admin = (env.ADMIN_EMAIL || "frankgqz@gmail.com").toLowerCase();
+  // the session first (Better Auth), then the library token (the jobs ride
+  // it), then the old Access belt while the gate still stands
+  try {
+    const s = await getAuth(env).api.getSession({ headers: req.headers });
+    if (s && s.user) return { email: String(s.user.email || "").toLowerCase(), admin: String(s.user.role || "") === "admin" };
+  } catch { /* fall through */ }
   const auth = req.headers.get("authorization") || "";
   if (env.LIBRARY_TOKEN && auth.slice(7) === env.LIBRARY_TOKEN) return { email: admin, admin: true };
   const email = await accessUser(req, env);
@@ -140,6 +185,9 @@ export default {
     if (!url.pathname.startsWith("/api/")) {
       return env.ASSETS.fetch(req); // static assets (also safe with run_worker_first)
     }
+    // the auth door (Better Auth owns /api/auth/* - sign-in, sign-out,
+    // the google callback) - reachable without a session by design
+    if (url.pathname.startsWith("/api/auth/")) return getAuth(env).handler(req);
     const me = await who(req, env);
     if (!me) return json({ error: "unauthorized" }, 401);
 
@@ -171,6 +219,11 @@ export default {
       // the premium-lane pip's memory (Frank 2027-01-01: "how do I visually
       // see if a premium cookie is active")
       await db.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+      // Better Auth's tables (the FGG schema)
+      await db.exec(`create table if not exists "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text not null default 'member')`);
+      await db.exec(`create table if not exists "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade)`);
+      await db.exec(`create table if not exists "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null)`);
+      await db.exec(`create table if not exists "verification" ("id" text not null primary key, "identifier" text not null, "value" text not null, "expiresAt" date not null, "createdAt" date not null, "updatedAt" date not null)`);
       hiddenReady = true;
     }
     try {

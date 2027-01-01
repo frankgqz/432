@@ -1157,6 +1157,24 @@ document.addEventListener("click", (e) => {
   }
   // the premium pip's re-check (Frank 2027-01-01: "how do I visually see
   // if a premium cookie is active") - kick the known-premium test row
+  if (d.login !== undefined) {
+    // google sign-in (Better Auth) - the response carries the provider url
+    void fetch("/api/auth/sign-in/social", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ provider: "google", callbackURL: "/" }),
+    }).then((r) => r.json()).then((d2: unknown) => {
+      const u = (d2 as { url?: string; data?: { url?: string } })?.url || (d2 as { data?: { url?: string } })?.data?.url;
+      if (u) location.href = u; else say("sign-in failed");
+    }).catch(() => say("sign-in failed"));
+    return;
+  }
+  if (d.logout !== undefined) {
+    void fetch("/api/auth/sign-out", { method: "POST" })
+      .then(() => location.reload())
+      .catch(() => location.reload());
+    return;
+  }
   if (d.lanecheck !== undefined) {
     const card = [...document.querySelectorAll("#rows .card")].find((c) =>
       /rick|never gonna/i.test(((c as HTMLElement).querySelector(".nm") as HTMLInputElement | null)?.value || ""));
@@ -1836,13 +1854,13 @@ async function boot(): Promise<void> {
       accountLimitGB = m.limit ? "1 GB" : "0 GB";
       meEmail = (m.email || "").toLowerCase();
       renderRows();
-      const login = `<a class="badge open" href="/cdn-cgi/access/login">log in</a>`;
+      const login = `<button class="badge" data-login="1" title="sign in with google">log in</button>`;
       // Frank 2026-12-30: "gmail login - allow logout" - always offer a way out
-      const logoutUrl = m.logout || "/cdn-cgi/access/logout";
+
       // the size + 1GB line moved to the counts line under the library
       // (second pass: "put the 456mb / 1gb in the line underneath")
       who.innerHTML = (m.email ? esc(m.email) : login)
-        + (m.email ? ` <a class="badge" href="${esc(logoutUrl)}">log out</a>` : "");
+        + (m.email ? ` <button class="badge" data-logout="1">log out</button>` : "");
     }).catch(() => { /* the token bar explains itself */ });
     await loadCache();
     render(); // the cache-aware badges

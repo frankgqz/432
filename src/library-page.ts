@@ -681,14 +681,18 @@ function metaPill(t: Track): string {
   // the bpm 440 pill at the end of that") - "256" = the COPY came from
   // youtube's 256 kbps premium stream (the stored file is mp3 V0); "256
   // avail" = upstream offers 256 but this copy is the standard stream
-  // "256" = this copy MEASURES 256 (Frank 2027-01-01: "it should only say
-  // 256 [when] the song downloaded is 256 (around analysis time)") -
-  // quiet while a re-download is in flight; upstream availability is the
-  // "256 available" tag now, not a pill suffix
-  if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
+  // the 256 slot (Frank 2027-01-01): "it should only say 256 [when] the
+  // song downloaded is 256 (around analysis time)" - an un-downloaded song
+  // shows "256 available" when the check finds the stream (the same fact
+  // that flips the 256 available tag). while an explicit check runs the
+  // slot animates dots ("a checking animation in that pill before going
+  // to '' blank or '256'") - only on a check 256 click
+  const checking = /^checking/i.test(t.progress || "");
+  if (!checking && t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
+  else if (!checking && t.status !== "shipped" && (t.avail256 ?? 0) > 0) parts.push("256 available");
   const q = esc(t.id);
   const show = (x: number | null | undefined): string => (x ? String(Math.round(x * 10) / 10) : "");
-  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream and MEASURES it (the file is mp3 V0) - upstream availability is the 256 available tag">${parts.map(esc).join(" · ")}</button>` +
+  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream and measures it; 256 available = youtube has the 256 stream for this url (the file is mp3 V0)">${parts.map(esc).join(" · ")}${checking ? `<span class="ckdots"><i>.</i><i>.</i><i>.</i></span>` : ""}</button>` +
     `<div class="menu"><div class="bpmedit">` +
     `<input class="bpmnum" data-bpmnum="${q}" type="number" step="0.1" min="30" max="300" inputmode="decimal" value="${esc(show(bpm))}" title="the song's real bpm - the mixer derives the playback speed from it">` +
     `<button class="badge" data-bpmset="${q}">set bpm</button>` +

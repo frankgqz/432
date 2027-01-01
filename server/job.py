@@ -352,6 +352,9 @@ def main(payload):
     # Premium ~256k stream (format 774) for this url? no download.
     if payload.get("probe_256"):
         url = fetch_url(t)
+        # the pill's 256 slot animates while the ask runs (Frank 2027-01-01)
+        t["progress"] = "checking 256"
+        report()
         live = None
         out = fetch_ladder(url, token)
         t["avail256"] = 1 if re.search(r"^774\s", out, re.M) else 0

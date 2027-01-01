@@ -284,6 +284,12 @@ input.bpmnum { width: 58px; background: #15161f; border: 1px solid #23232c; bord
 .lanepip.bad { background: #c8574b; border-color: #c8574b; }
 /* the source facts are filter chips only (Frank 2027-01-01: "those should
    only be in the top filter ... song panel tags are like custom tags only") */
+/* the 256 check animation - dots in the pill's 256 slot while the ask runs
+   (Frank 2027-01-01: "a checking animation in that pill") */
+.ckdots i { font-style: normal; animation: ckd 1.2s infinite; }
+.ckdots i:nth-child(2) { animation-delay: .2s; }
+.ckdots i:nth-child(3) { animation-delay: .4s; }
+@keyframes ckd { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
 .pillx:hover { color: #e07a7a; }
 .tagadd { width: 100%; font-size: 10px; }
 /* the quick-tag split (Frank 2026-12-30): the +tag keeps its original box;

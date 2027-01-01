@@ -494,6 +494,15 @@
  the votes (`analyze`). the votes always run for a song with no
  measurements (it must land usable), otherwise only on the
  & analyze ask (`job.py`'s gate at ship).
+· The 256 check's state machine (Frank 2027-01-01, "four answers, one
+ per song"): `avail256` = 0 never checked / 1 available / 2 "no 256"
+ (CONFIRMED) / 3 unknown (the check could not see). a "no" needs the
+ CONTROL - the known-256 test video asked in the same breath ("are u
+ sure that's not unknown"): the wall rolls per request and Hides 774
+ from any lesser view, so only a same-moment premium view proves
+ absence. the pill's 256 slot shows the same four words (dots while
+ checking); the filter chips are ONE bucket per song (the file fact
+ wins: 256 downloaded / 256 available / no 256 / 256 unknown).
 · The source facts are TWO computed tags, top-filter chips only
  (Frank: "those should only be in the top filter ... song panel tags
  are like custom tags only"): `256 downloaded` = this copy MEASURES

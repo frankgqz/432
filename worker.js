@@ -145,7 +145,7 @@ export default {
 
     // the source-quality tags are DERIVED on read (Frank 2026-12-31) -
     // never stored, never counted twice
-    const DERIVED_TAGS = new Set(["256kbps", "rendered 256", "256 available", "256 downloaded"]);
+    const DERIVED_TAGS = new Set(["256kbps", "rendered 256", "256 available", "256 downloaded", "no 256", "256 unknown"]);
     const db = env.DB;
     // hidden rows: deleted from YOUR view while others' playlists still
     // depend on them (Frank 2026-12-30: "stays in catalog main library, just
@@ -160,7 +160,8 @@ export default {
       // are 256") - Premium 774 (~256k) vs the standard ~130k one
       try { await db.exec("ALTER TABLE tracks ADD COLUMN srcKbps INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
       // does youtube OFFER the Premium 256k stream for the url (Frank
-      // 2026-12-31: "a way to show 256 available") - probe answer, 0 = unknown/no
+      // 2026-12-31: "a way to show 256 available") - the check's state:
+      // 0 never checked, 1 available, 2 "no 256" (confirmed), 3 unknown
       try { await db.exec("ALTER TABLE tracks ADD COLUMN avail256 INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
       // the manual bpm override (Frank 2026-12-31: "a way to click the song
       // specs pill like the bpm 440 etc and set a manual bpm / reset (so

@@ -307,8 +307,13 @@ function virtTags(t: Track): string[] {
   // while a re-download is in flight ("it should only say 256 [when] the
   // song downloaded is 256 (around analysis time)"); "256 available" =
   // youtube offers the 256 stream for the url (the ladder probe)
+  // one bucket per song (Frank 2027-01-01: "every song lands in exactly
+  // one bucket") - the file fact wins; otherwise the check's answer:
+  // 1 available / 2 "no 256" (confirmed) / 3 unknown (couldn't see)
   if (t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) out.push("256 downloaded");
-  if ((t.avail256 ?? 0) > 0) out.push("256 available");
+  else if ((t.avail256 ?? 0) === 1) out.push("256 available");
+  else if ((t.avail256 ?? 0) === 2) out.push("no 256");
+  else if ((t.avail256 ?? 0) === 3) out.push("256 unknown");
   return out;
 }
 function allTags(t: Track): string[] { return t.tags.concat(t.marks || [], virtTags(t)); }
@@ -329,6 +334,8 @@ const COMPUTED: Array<[string, string]> = [
   // url (download-time capture or the row menu -> "check 256")
   ["256 downloaded", "256 downloaded"],
   ["256 available", "256 available"],
+  ["no 256", "no 256"],
+  ["256 unknown", "256 unknown"],
   ["~major", "major"], ["~minor", "minor"],
   ["~key", "key"],
   ["~bpm", "bpm"],
@@ -689,10 +696,12 @@ function metaPill(t: Track): string {
   // to '' blank or '256'") - only on a check 256 click
   const checking = /^checking/i.test(t.progress || "");
   if (!checking && t.status === "shipped" && (t.srcKbps ?? 0) >= SRC_256_MIN) parts.push("256");
-  else if (!checking && t.status !== "shipped" && (t.avail256 ?? 0) > 0) parts.push("256 available");
+  else if (!checking && (t.avail256 ?? 0) === 1) parts.push("256 available");
+  else if (!checking && (t.avail256 ?? 0) === 2) parts.push("no 256");
+  else if (!checking && (t.avail256 ?? 0) === 3) parts.push("256 unknown");
   const q = esc(t.id);
   const show = (x: number | null | undefined): string => (x ? String(Math.round(x * 10) / 10) : "");
-  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream and measures it; 256 available = youtube has the 256 stream for this url (the file is mp3 V0)">${parts.map(esc).join(" · ")}${checking ? ` · <span class="ckdots"><i>.</i><i>.</i><i>.</i></span>` : ""}</button>` +
+  return `<div class="menuwrap tunwrap"><button class="badge tun${label === "432" ? " hot" : ""}${manual ? " manual" : ""}" data-bpmedit="${q}" title="click: set a manual bpm / reset${measured ? " - measured " + esc(show(measured)) : ""} - the manual value is what the mixer uses. 256 = this copy came from youtube's 256 kbps premium stream and measures it; 256 available = youtube has the 256 stream for this url; no 256 = checked from the premium lane and there is none; 256 unknown = the check could not see (the file is mp3 V0)">${parts.map(esc).join(" · ")}${checking ? ` · <span class="ckdots"><i>.</i><i>.</i><i>.</i></span>` : ""}</button>` +
     `<div class="menu"><div class="bpmedit">` +
     `<input class="bpmnum" data-bpmnum="${q}" type="number" step="0.1" min="30" max="300" inputmode="decimal" value="${esc(show(bpm))}" title="the song's real bpm - the mixer derives the playback speed from it">` +
     `<button class="badge" data-bpmset="${q}">set bpm</button>` +

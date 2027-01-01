@@ -266,9 +266,13 @@ function visible(t: Track): boolean {
   // underneath... the songs should only list when clicking on the playlist
   // panel") - the panel click opens the visit view which lists them
   if (!visit && curView === "playlist") return false;
-  // the library = my adds only; a VISIT lists the visited library's songs
-  // (the owner split must not hide them)
-  if (!visit && curView === "library" && t.owner !== meEmail) return false;
+  // the library = my adds + my picks (Frank 2027-01-01: "When You Come Home
+  // [frankgqz] <- fgqzai ticked this one / how come this song doesn't appear
+  // in fgqzai's library") - a ticked song IS in your library (the add lane
+  // sets the tick - "shared catalog: no copy, the bytes count to you", and a
+  // visit lists adds + picks too, so the two views match); a VISIT lists the
+  // visited library's songs (the owner split must not hide them)
+  if (!visit && curView === "library" && t.owner !== meEmail && !t.wanted) return false;
   if (plFilter && !plFilter.has(t.id)) return false;
   if (state.q && !(t.name + " " + t.tags.join(" ") + " " + t.link)
     .toLowerCase().includes(state.q)) return false;
@@ -697,10 +701,10 @@ function renderRows(only?: Set<string>): void {
 
   // the counts describe the VIEWED library's own songs (Frank 2027-01-01:
   // "it should only say for that user's own songs") - my library counts my
-  // adds, a visit counts the visited library; the panels-only global tab
-  // has no single owner and shows no line
+  // adds + my picks (the same set the list shows), a visit counts the visited
+  // library; the panels-only global tab has no single owner and shows no line
   const scope = visit ? state.tracks
-    : curView === "library" ? state.tracks.filter((t) => t.owner === meEmail)
+    : curView === "library" ? state.tracks.filter((t) => t.owner === meEmail || t.wanted)
     : null;
   const shipped = scope ? scope.filter((t) => t.status === "shipped").length : 0;
   const inq = scope ? scope.filter((t) => t.status === "queued" && t.requested).length : 0;

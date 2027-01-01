@@ -173,7 +173,7 @@ async function renderPlList(): Promise<void> {
   } catch { el.innerHTML = `<div class="hint">log in to see playlists</div>`; }
 }
 $("tablib").addEventListener("click", () => { plFilter = null; setView("library"); render(); });
-$("tabpl").addEventListener("click", () => { setView("playlist"); void renderPlList(); });
+$("tabpl").addEventListener("click", () => { setView("playlist"); render(); void renderPlList(); });
 $("pllist").addEventListener("click", (e) => {
   // rename your own playlist (Frank 2026-12-30: "a person's own playlist is
   // highlighted and it's name can be changed")

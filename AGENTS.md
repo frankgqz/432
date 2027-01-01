@@ -4,6 +4,7 @@ LOAD NOTES.md now (if not already loaded), before acting — it holds this
 project's law, live state, and learned lessons.
 
 ## Frank
+(Frank's manual entries only)
 ## Pointers
 · NOTES.md — project law, live state, learned lessons; treat it like
  AGENTS.md's equal (a first-class doc, not scratch junk). Edit freely,
